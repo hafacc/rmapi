@@ -1,0 +1,30 @@
+# Build each package a change reads; see .github/changed.sh. Each package's cut calls its own
+# build directly.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rmapi-rs: ${{ steps.pick.outputs['rmapi-rs'] }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/changed.sh "$BASE" | sed 's/$/=true/' >> "$GITHUB_OUTPUT"
+
+  rmapi-rs:
+    needs: changes
+    if: needs.changes.outputs['rmapi-rs'] == 'true'
+    uses: ./.github/workflows/rust-build.yml

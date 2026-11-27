@@ -1,0 +1,93 @@
+# Publish a tagged rmapi-rs release to crates.io, then the GitHub release; keep the name
+# rust-release.yml for crates.io trusted publishing. Tags are rmapi-rs-v<version>; see rust-cut.yml.
+# Publishes only once the benchmarks (rust-bench.yml) hold. A version crates.io already has is
+# not published again, so a run for it only makes the GitHub release.
+name: rust-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. rmapi-rs-v0.1.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Check the tag names this version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in
+            rmapi-rs-v*) ;;
+            *) echo "not an rmapi-rs tag: $TAG" >&2; exit 1 ;;
+          esac
+          version=$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[] | select(.name == "rmapi-rs") | .version')
+          if [ "${TAG#rmapi-rs-v}" != "$version" ]; then
+            echo "$TAG does not match version $version in rust/Cargo.toml" >&2
+            exit 1
+          fi
+
+  # a release whose benchmarks have regressed past bench/baseline.json's tolerance waits
+  bench:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/rust-bench.yml
+    with:
+      ref: ${{ inputs.tag }}
+
+  publish:
+    needs: bench
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # trusted publishing to crates.io
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0 # the earlier rmapi-rs tags, for the release notes
+      - name: See whether crates.io has this version
+        id: registry
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if curl -fsS -o /dev/null -A "rmapi-rs release (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY})" "https://crates.io/api/v1/crates/rmapi-rs/${TAG#rmapi-rs-v}"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      # the runner's own Rust can be older than the crate's rust-version
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        if: steps.registry.outputs.published != 'true'
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.registry.outputs.published != 'true'
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.registry.outputs.published != 'true'
+        id: auth
+      - name: Publish to crates.io
+        if: steps.registry.outputs.published != 'true'
+        run: cargo publish -p rmapi-rs --all-features
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # notes since this package's last release, not whichever package tagged last
+          previous=$(git tag --list 'rmapi-rs-v*' --sort=-v:refname | grep -vxF "${TAG}" | head -n 1 || true)
+          gh release create "${TAG}" --title "rmapi-rs ${TAG#rmapi-rs-v}" --generate-notes --verify-tag ${previous:+--notes-start-tag "${previous}"}

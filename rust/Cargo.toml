@@ -1,0 +1,152 @@
+[package]
+name = "rmapi-rs"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "reMarkable cloud client over one pluggable platform trait"
+repository = "https://github.com/hafacc/rmapi"
+documentation = "https://docs.rs/rmapi-rs"
+license = "MIT"
+keywords = ["remarkable", "api", "client", "cloud", "sync"]
+categories = ["api-bindings", "asynchronous", "wasm"]
+include = [
+  "/src",
+  "/README.md",
+  "/ARCHITECTURE.md",
+  "/CHANGELOG.md",
+  "/LICENSE",
+  # test-only modules, which read ../testdata and so could not run from the package anyway
+  "!/src/fake.rs",
+  "!/src/fake_socket.rs",
+  "!/src/test_support.rs",
+  "!/src/test_support/",
+  "!/src/**/tests.rs",
+  "!/src/**/tests/",
+  "!/src/**/convergence.rs",
+  "!/src/library/stress.rs",
+  "!/src/library/open/single_edits.rs",
+  "!/src/perf.rs",
+  "!/src/fuzz_seeds.rs",
+  "!/src/views/fixtures.rs",
+]
+
+[lib]
+name = "rmapi"
+
+[[bin]]
+name = "rmapi"
+required-features = ["cli"]
+
+[features]
+default = ["default-platform", "native", "client", "library", "page", "template"]
+# `now_millis` and `fill_random` read the system's wall clock and randomness; without it, a
+# crate supplies both with `rmapi::define_platform!`, which fails to compile while it is on
+default-platform = ["dep:getrandom", "dep:web-time"]
+# `Client`: one call per command over the raw protocol, the notification stream, and the
+# page and `.content` edits it makes
+client = ["page"]
+# the offline `Library`
+library = ["client", "dep:event-listener", "dep:imbl"]
+# `files::page`, a `.rm` page read, edited and merged with no client, the `.content` merge,
+# and the author tables pages and `.content` share
+page = ["dep:postcard"]
+# `files::template`, a template laid out for a page, and rmapi's versions of the tablet's
+# own papers
+template = []
+# `NativePlatform`: reqwest over rustls, sha2 and crc32c, tokio's timer and files, a
+# tokio-tungstenite notification socket, and `StateDir`, a directory for a library's saved state
+native = [
+  "dep:log",
+  "dep:reqwest",
+  "dep:rustls",
+  "dep:webpki-roots",
+  "dep:tokio",
+  "tokio/fs",
+  "tokio/io-util",
+  "tokio/rt",
+  "dep:tokio-tungstenite",
+  "futures-util/sink",
+]
+# a document as one zip, to export and import; pure rust, so it builds on wasm too
+archive = ["client", "dep:zip", "dep:flate2"]
+# `from_raw`, `to_raw` and `Default` on counters and handles, for a language
+# binding to carry them as numbers, and `views`, the flat buffers it hands pages and
+# listings over in
+bindings = ["client", "library", "page", "template"]
+# the `rmapi` command line, for trying the crate against a real account
+cli = ["default-platform", "native", "client", "template", "dep:clap", "tokio/macros"]
+
+[dependencies]
+# one session renewal at a time, and the library's locks held across an await
+async-lock = "3.5"
+# wakes whoever awaits the library's next version; the one async-lock is built on
+event-listener = { version = "5.4", optional = true }
+# the upload checksum header, the ingestion endpoint's name header and a jwt's payload
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+# request and blob bodies, shared rather than copied between staging, retries and the cache
+bytes = "1.10"
+clap = { version = "4.6", optional = true, features = ["derive", "wrap_help"] }
+# every hash goes through hex at the wire, an index of thousands at a time
+const-hex = "1.19"
+crc32c = "0.6"
+# named only to pick the pure-rust inflater for zip's deflate support
+flate2 = { version = "1.1", optional = true, default-features = false, features = ["rust_backend"] }
+futures-util = { version = "0.3.33", default-features = false, features = ["alloc"] }
+getrandom = { version = "0.4", optional = true }
+# the library's tree: persistent maps, so a snapshot of it is free and an edit copies
+# only the path to what it changes
+imbl = { version = "7.0.2", optional = true, default-features = false }
+itoa = "1.0"
+# the warning a saved library's load gives when it cuts the log
+log = { version = "0.4.33", optional = true }
+# the blob cache's eviction order; std's map rather than hashbrown, which nothing else needs
+lru = { version = "0.19", default-features = false }
+# a page edit as bytes, in the log of unsaved edits
+postcard = { version = "1.1", optional = true, default-features = false, features = ["alloc"] }
+# rustls with no provider of its own, given ring and webpki's roots below: every host this
+# talks to is https, so a transport without tls would be useless, and this needs no system
+# openssl nor aws-lc's C build
+reqwest = { version = "0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "stream"] }
+# the tls reqwest and tokio-tungstenite share: ring as the provider, the one either finds
+rustls = { version = "0.23.46", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+# `rc` so a library item can hold its parsed `.content` behind an `Arc`, which a projection
+# clones on every edit
+serde = { version = "1.0", features = ["derive", "rc"] }
+# `float_roundtrip` so a number read and written back reads as the same number: without
+# it a long literal parses a bit off, and each read-modify-write moves it again
+# `raw_value` so a `.content` is read from its text once it is known which kind it is
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+# without `oid`, the object identifiers a signature scheme names a hash by
+sha2 = { version = "0.11", default-features = false }
+tokio = { version = "1.54", optional = true, default-features = false, features = ["time"] }
+# rustls with webpki roots, for the same reasons as reqwest
+tokio-tungstenite = { version = "0.30", optional = true, default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# the uuids that name items and authors
+uuid = "1.18"
+# the Mozilla root certificates reqwest trusts, as tokio-tungstenite's do
+webpki-roots = { version = "1.0.11", optional = true }
+# stored and deflated entries only
+zip = { version = "9.8", optional = true, default-features = false, features = ["deflate-flate2"] }
+
+# the wall clock on wasm32-unknown-unknown, where std's panics
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+web-time = { version = "1.1", optional = true }
+# crypto.getRandomValues, for `fill_random`
+getrandom = { version = "0.4", optional = true, features = ["wasm_js"] }
+
+[dev-dependencies]
+# counts what a large upload allocates, in tests/allocations.rs
+dhat = "0.3"
+# inflates the streams of the private template export, in src/files/template/tests/private.rs
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# without `fork` and `timeout`, which run each case in a process of its own
+proptest = { version = "1.11", default-features = false, features = ["std", "bit-set"] }
+tokio = { version = "1.54", features = ["macros", "net", "rt", "test-util", "time"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+# labels each item with the features it needs
+rustdoc-args = ["--cfg", "docsrs"]

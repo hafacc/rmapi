@@ -1,0 +1,73 @@
+{
+  "name": "Grid bottom",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "step": 78.3
+    },
+    {
+      "edge": "templateWidth > mobileMaxWidth ? 702 : templateWidth / 2"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "edge",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            0,
+            "L",
+            "paperOriginX + templateHeight",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX",
+        "y": "edge",
+        "width": "step",
+        "height": "templateWidth"
+      },
+      "repeat": {
+        "columns": "infinite",
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            0,
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

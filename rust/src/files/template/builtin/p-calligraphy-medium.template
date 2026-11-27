@@ -1,0 +1,151 @@
+{
+  "name": "Calligraphy medium",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "first": 99
+    },
+    {
+      "period": 157.5
+    },
+    {
+      "spacing": 40.2
+    },
+    {
+      "guides": "templateHeight / 44.5 - (templateHeight / 44.5) % 1 + 1"
+    },
+    {
+      "evenGuides": "(guides + 1) / 2 - ((guides + 1) / 2) % 1"
+    },
+    {
+      "oddGuides": "guides / 2 - (guides / 2) % 1"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "first - period",
+        "width": "templateWidth",
+        "height": "period"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            "period",
+            "L",
+            "paperOriginX + templateHeight",
+            "period"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            "period + spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + spacing"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            "period + 3 * spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + 3 * spacing"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "pageLeft",
+            "period + 2 * spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + 2 * spacing"
+          ]
+        },
+        {
+          "type": "group",
+          "boundingBox": {
+            "x": "paperOriginX - 35",
+            "y": "period",
+            "width": 89,
+            "height": "3 * spacing"
+          },
+          "repeat": {
+            "columns": "evenGuides"
+          },
+          "children": [
+            {
+              "type": "path",
+              "data": [
+                "M",
+                0,
+                "parentHeight",
+                "L",
+                57,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "boundingBox": {
+            "x": "paperOriginX + 10",
+            "y": "period",
+            "width": 89,
+            "height": "3 * spacing"
+          },
+          "repeat": {
+            "columns": "oddGuides"
+          },
+          "children": [
+            {
+              "type": "path",
+              "data": [
+                "M",
+                0,
+                "parentHeight",
+                "L",
+                57,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+[package]
+name = "rmapi-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = "0.4"
+rmapi-rs = { path = "../rust", default-features = false, features = ["archive", "bindings"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+# its own workspace, as cargo-fuzz lays one out, so the crate's workspace never builds it
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[lib]
+name = "rmapi_fuzz"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rm-read"
+path = "fuzz_targets/rm_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-edit"
+path = "fuzz_targets/rm_edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-merge"
+path = "fuzz_targets/rm_merge.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-resolve"
+path = "fuzz_targets/rm_resolve.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-model"
+path = "fuzz_targets/rm_model.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-text"
+path = "fuzz_targets/rm_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-ops"
+path = "fuzz_targets/rm_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rm-order"
+path = "fuzz_targets/rm_order.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "index"
+path = "fuzz_targets/index.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "content"
+path = "fuzz_targets/content.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "restore"
+path = "fuzz_targets/restore.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "notification"
+path = "fuzz_targets/notification.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive"
+path = "fuzz_targets/archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive-names"
+path = "fuzz_targets/archive_names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cache"
+path = "fuzz_targets/cache.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "views"
+path = "fuzz_targets/views.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "template"
+path = "fuzz_targets/template.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "files"
+path = "fuzz_targets/files.rs"
+test = false
+doc = false
+bench = false

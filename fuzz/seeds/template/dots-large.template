@@ -1,0 +1,70 @@
+{
+  "name": "Dots large",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "step": 78
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 78.5,
+        "y": 0.5,
+        "width": "step",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down",
+        "columns": "right"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 0,
+          "fillColor": "#000000",
+          "data": [
+            "M",
+            1.5,
+            0,
+            "C",
+            1.5,
+            0.8284,
+            0.8284,
+            1.5,
+            0,
+            1.5,
+            "C",
+            -0.8284,
+            1.5,
+            -1.5,
+            0.8284,
+            -1.5,
+            0,
+            "C",
+            -1.5,
+            -0.8284,
+            -0.8284,
+            -1.5,
+            0,
+            -1.5,
+            "C",
+            0.8284,
+            -1.5,
+            1.5,
+            -0.8284,
+            1.5,
+            0,
+            "Z"
+          ]
+        }
+      ]
+    }
+  ]
+}

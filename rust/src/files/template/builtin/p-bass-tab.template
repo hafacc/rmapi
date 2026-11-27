@@ -1,0 +1,90 @@
+{
+  "name": "Bass tab",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "compact": "templateWidth <= mobileMaxWidth"
+    },
+    {
+      "staffWidth": "compact ? 580 : 1103"
+    },
+    {
+      "top": "compact ? 120 : 155"
+    },
+    {
+      "step": 203
+    },
+    {
+      "systems": 8
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "templateWidth / 2 - staffWidth / 2",
+        "y": "top",
+        "width": "staffWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "systems"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 2,
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "L",
+            "parentWidth",
+            91,
+            "L",
+            0,
+            91,
+            "L",
+            0,
+            0,
+            "Z"
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            30.5,
+            "L",
+            "parentWidth",
+            30.5,
+            "M",
+            0,
+            60.5,
+            "L",
+            "parentWidth",
+            60.5,
+            "M",
+            11.5,
+            0,
+            "L",
+            11.5,
+            91
+          ]
+        }
+      ]
+    }
+  ]
+}

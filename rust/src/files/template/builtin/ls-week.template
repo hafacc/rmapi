@@ -1,0 +1,175 @@
+{
+  "name": "Week",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "top": "templateWidth > mobileMaxWidth ? 0 : 71"
+    },
+    {
+      "timeWidth": 140
+    },
+    {
+      "dayWidth": "(templateHeight - timeWidth) / 7"
+    }
+  ],
+  "items": [
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "paperOriginX",
+        "top + 152",
+        "L",
+        "paperOriginX + templateHeight",
+        "top + 152",
+        "M",
+        "paperOriginX",
+        "top + 230",
+        "L",
+        "paperOriginX + templateHeight",
+        "top + 230",
+        "M",
+        "paperOriginX",
+        "top + 318",
+        "L",
+        "paperOriginX + templateHeight",
+        "top + 318",
+        "M",
+        "paperOriginX + timeWidth",
+        "top + 230",
+        "L",
+        "paperOriginX + timeWidth",
+        "top + templateWidth",
+        "M",
+        "paperOriginX + timeWidth + dayWidth",
+        "top + 230",
+        "L",
+        "paperOriginX + timeWidth + dayWidth",
+        "top + templateWidth"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + timeWidth + dayWidth",
+        "y": "top + 230",
+        "width": "dayWidth",
+        "height": "templateWidth - 230"
+      },
+      "repeat": {
+        "columns": 6
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            0,
+            "parentHeight"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Week:",
+      "fontSize": 72,
+      "position": {
+        "x": "paperOriginX + 580",
+        "y": "top + 100"
+      }
+    },
+    {
+      "type": "text",
+      "text": "WEEK\tNUMBER:",
+      "fontSize": 24,
+      "position": {
+        "x": "paperOriginX + 42",
+        "y": "top + 200"
+      }
+    },
+    {
+      "type": "text",
+      "text": "TIME",
+      "fontSize": 24,
+      "position": {
+        "x": "paperOriginX + 66 - textWidth / 2",
+        "y": "top + 282"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Monday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 0 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Tuesday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 1 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Wednesday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 2 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Thursday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 3 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Friday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 4 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Saturday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 5 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Sunday",
+      "fontSize": 32,
+      "position": {
+        "x": "paperOriginX + timeWidth + dayWidth * 6 + dayWidth / 2 - textWidth / 2",
+        "y": "top + 284"
+      }
+    }
+  ]
+}

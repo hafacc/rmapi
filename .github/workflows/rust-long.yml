@@ -1,0 +1,72 @@
+# The long runs for rmapi-rs: property tests with many more cases, the many-replica stress
+# tests, and every fuzz target for a few minutes; and cargo-deny, so an advisory published
+# since the last push to rust/ is seen. Weekly, and by hand. Timing is rust-bench.yml's, in
+# every build.
+name: rust-long
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "cases per property test"
+        default: "2000"
+      fuzz_seconds:
+        description: "seconds per fuzz target"
+        default: "300"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  properties:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+    - uses: actions/checkout@v7
+    # the runner's own Rust can be older than the crate's rust-version
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+    - name: Run every property test, and the ignored long ones, with many cases
+      # quoted: the trailing colon would otherwise make the line a mapping
+      run: "cargo test --release --all-features --lib -- --include-ignored --skip perf::"
+      env:
+        PROPTEST_CASES: ${{ inputs.cases || '2000' }}
+
+  fuzz:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install nightly
+      run: rustup toolchain install nightly --profile minimal
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: fuzz
+    - uses: taiki-e/install-action@cargo-fuzz
+    # each run starts from what the runs before it found, not from the seeds alone
+    - uses: actions/cache@v5
+      with:
+        path: fuzz/corpus
+        key: fuzz-corpus-${{ github.run_id }}
+        restore-keys: fuzz-corpus-
+    - name: Fuzz every target from the committed seeds
+      run: fuzz/run.sh all "${{ inputs.fuzz_seconds || '300' }}"
+    - name: Keep what crashed
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-artifacts
+        path: fuzz/artifacts
+
+  # licenses, advisories, duplicate versions and sources of every dependency; see deny.toml
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: EmbarkStudios/cargo-deny-action@v2

@@ -1,0 +1,155 @@
+{
+  "name": "Week US",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "top": 224
+    },
+    {
+      "dayWidth": "templateWidth / 7"
+    },
+    {
+      "dayHeight": "(templateHeight - top) / 7"
+    }
+  ],
+  "items": [
+    {
+      "type": "path",
+      "data": [
+        "M",
+        0,
+        146,
+        "L",
+        "templateWidth",
+        146,
+        "M",
+        0,
+        "top",
+        "L",
+        "templateWidth",
+        "top",
+        "M",
+        0,
+        "templateWidth > mobileMaxWidth ? 312 : templateHeight",
+        "L",
+        "templateWidth",
+        "templateWidth > mobileMaxWidth ? 312 : templateHeight"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth : 0",
+        "y": "templateWidth > mobileMaxWidth ? top : top + dayHeight",
+        "width": "templateWidth > mobileMaxWidth ? dayWidth : templateWidth",
+        "height": "templateWidth > mobileMaxWidth ? templateHeight - top : dayHeight"
+      },
+      "repeat": {
+        "rows": "templateWidth > mobileMaxWidth ? 1 : 6",
+        "columns": "templateWidth > mobileMaxWidth ? 6 : 1"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "templateWidth > mobileMaxWidth ? 0 : parentWidth",
+            "templateWidth > mobileMaxWidth ? parentHeight : 0"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Week",
+      "fontSize": 72,
+      "position": {
+        "x": "templateWidth / 2 - textWidth / 2",
+        "y": "templateWidth > mobileMaxWidth ? 96 : 94"
+      }
+    },
+    {
+      "type": "text",
+      "text": "WEEK\tNUMBER:",
+      "fontSize": 25,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? 30 : 40",
+        "y": 194
+      }
+    },
+    {
+      "type": "text",
+      "text": "Sunday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 0 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 0"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Monday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 1 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 1"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Tuesday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 2 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 2"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Wednesday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 3 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 3"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Thursday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 4 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 4"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Friday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 5 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 5"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Saturday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? dayWidth * 6 + dayWidth / 2 - textWidth / 2 : 40",
+        "y": "templateWidth > mobileMaxWidth ? 280 : 280 + dayHeight * 6"
+      }
+    }
+  ]
+}
