@@ -50,7 +50,7 @@ jobs:
         workspaces: fuzz
     - uses: taiki-e/install-action@cargo-fuzz
     # each run starts from what the runs before it found, not from the seeds alone
-    - uses: actions/cache@v5
+    - uses: actions/cache@v6
       with:
         path: fuzz/corpus
         key: fuzz-corpus-${{ github.run_id }}
