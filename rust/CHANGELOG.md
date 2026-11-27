@@ -6,6 +6,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-27
+
 - A host supplies http, hashing, a blob store, a store for a library's saved state, a
   websocket and a timer through one trait, `platform::Platform`. The crate has no runtime
   of its own.
