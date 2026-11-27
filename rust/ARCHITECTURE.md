@@ -542,7 +542,7 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
 | timings | `src/perf.rs`, ignored by default |
 | integration tests | `tests/allocations.rs` (memory used by a large body), `tests/allocation_counts.rs` (blocks and bytes allocated by a listing, a sync, a snapshot and its load, opening, drawing on, closing and merging a page, and a run of page list edits), `tests/keep_allocations.rs` (memory used by a document made offline from a file), `tests/readme.rs` (compiles the README examples), `tests/support/account.rs` (the account in memory they and the benchmarks share) |
 | fuzzing | `../fuzz/fuzz_targets/`, run with `../fuzz/run.sh`; `src/fuzzing.rs` exposes private parsers and `src/fuzz_seeds.rs` writes the seed corpus |
-| benchmarks | `../bench/core/benches/`, a crate outside the workspace |
+| benchmarks | `benches/`, nightly only, checked against `../bench/baseline.json` |
 
 ## Lints
 
@@ -566,8 +566,7 @@ the code it covered.
 
 CI runs clippy for every feature alone and for `wasm32-unknown-unknown`, and rustdoc, all
 with warnings denied (`../.github/workflows/rust-build.yml`).
-`../fuzz/` and `../bench/core/` are outside the workspace and have shorter tables of
-their own.
+`../fuzz/` is outside the workspace and has a shorter table of its own.
 
 ## Reading order
 

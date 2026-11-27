@@ -2,20 +2,21 @@
 //! cost about the same on a page of 100 strokes as on one of 5,000
 //!
 //! ```sh
-//! cargo +nightly bench --manifest-path bench/core/Cargo.toml --bench page
+//! cargo +nightly bench --features bindings --bench page
 //! ```
 
 #![feature(test)]
-#![allow(
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    unstable_features,
     clippy::unwrap_used,
-    clippy::expect_used,
-    missing_docs,
     reason = "a benchmark"
 )]
 
 extern crate test;
 
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "each benchmark uses some of the shared helpers"
@@ -75,7 +76,7 @@ struct Kept {
 
 impl Kept {
     fn new(page: Page) -> Self {
-        Kept {
+        Self {
             start: page.clone(),
             page,
             edits: 0,
@@ -161,15 +162,15 @@ fn erase_gesture(bencher: &mut Bencher, strokes: usize) {
     let points = points();
     bencher.iter(|| {
         let page = kept.page();
-        let drawn: Vec<Slot> = (0..50)
-            .map(|_| {
-                edit(page)
-                    .first_layer()
-                    .unwrap()
-                    .add_stroke(At::End, &stroke(&points))
-                    .unwrap()
-            })
-            .collect();
+        let drawn: Vec<Slot> = std::iter::repeat_with(|| {
+            edit(page)
+                .first_layer()
+                .unwrap()
+                .add_stroke(At::End, &stroke(&points))
+                .unwrap()
+        })
+        .take(50)
+        .collect();
         edit(page).first_layer().unwrap().erase(drawn).unwrap();
     });
 }

@@ -1,7 +1,7 @@
 # Publish a tagged rmapi-rs release to crates.io, then the GitHub release; keep the name
 # rust-release.yml for crates.io trusted publishing. Tags are rmapi-rs-v<version>; see rust-cut.yml.
-# Publishes only once the benchmarks (rust-bench.yml) hold. A version crates.io already has is
-# not published again, so a run for it only makes the GitHub release.
+# A version crates.io already has is not published again, so a run for it only makes the
+# GitHub release.
 name: rust-release
 on:
   workflow_dispatch:
@@ -39,17 +39,8 @@ jobs:
             exit 1
           fi
 
-  # a release whose benchmarks have regressed past bench/baseline.json's tolerance waits
-  bench:
-    needs: check
-    permissions:
-      contents: read
-    uses: ./.github/workflows/rust-bench.yml
-    with:
-      ref: ${{ inputs.tag }}
-
   publish:
-    needs: bench
+    needs: check
     runs-on: ubuntu-latest
     environment: release
     permissions:

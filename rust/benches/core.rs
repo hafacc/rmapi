@@ -3,28 +3,31 @@
 //! `bench/compare.ts` checks them against `bench/baseline.json`.
 //!
 //! ```sh
-//! cargo +nightly bench --manifest-path bench/core/Cargo.toml
+//! cargo +nightly bench --features bindings
 //! ```
 
 #![feature(test)]
-#![allow(
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::inline_modules,
+    unstable_features,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::unused_async_trait_impl,
-    missing_docs,
     reason = "a benchmark"
 )]
 
 extern crate test;
 
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "an account shared with the allocation test"
 )]
-#[path = "../../../rust/tests/support/account.rs"]
+#[path = "../tests/support/account.rs"]
 mod account;
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "each benchmark uses some of the shared helpers"
@@ -54,15 +57,15 @@ const LARGE: usize = 5_000;
 #[bench]
 fn calibration(bencher: &mut Bencher) {
     bencher.iter(|| {
-        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut values: Vec<u64> = (0..200_000)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state
-            })
-            .collect();
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut values: Vec<u64> = std::iter::repeat_with(|| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        })
+        .take(200_000)
+        .collect();
         values.sort_unstable();
         black_box(values)
     });
