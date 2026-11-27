@@ -324,13 +324,13 @@ fuzz/run.sh rm-read 600
 fuzz/run.sh all 120
 ```
 
-The benchmarks are a crate outside the workspace and need nightly Rust.
-CI fails when a figure grows past the tolerance in `bench/baseline.json`.
+The benchmarks in `benches/` need nightly Rust and run by hand, not in CI; `compare.ts`
+fails when a figure grows past the tolerance in `bench/baseline.json`.
 
 ```sh
-cargo +nightly bench --manifest-path bench/core/Cargo.toml | tee core.txt
+cargo +nightly bench --features bindings | tee core.txt
 bun bench/compare.ts core core.txt            # add --write to refresh the baseline
-cargo bench --manifest-path bench/core/Cargo.toml --bench network
+cargo bench --features bindings --bench network
 ```
 
 ## More detail

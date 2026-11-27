@@ -28,7 +28,7 @@ no code, is published by hand first, and `rust-cut` publishes every real version
 
 | Package | Run | What it does |
 |---|---|---|
-| `rmapi-rs` | `rust-cut`, with the bump | bumps `rust/Cargo.toml`, dates the changelog's Unreleased section, tags `rmapi-rs-v<version>`, then `rust-release` publishes to crates.io once the benchmarks hold |
+| `rmapi-rs` | `rust-cut`, with the bump | bumps `rust/Cargo.toml`, dates the changelog's Unreleased section, tags `rmapi-rs-v<version>`, then `rust-release` publishes to crates.io |
 
 A breaking release of `rmapi-rs` also renames the two symbols `define_platform!` defines,
 `__rmapi_v0_now_millis` and `__rmapi_v0_fill_random` in `rust/src/link.rs`, to the new

@@ -1,7 +1,7 @@
 # cargo-deny's checks over the workspace's dependencies, run by rust-build.yml on a push and
 # by rust-long.yml each week:
 #   cargo deny --all-features check
-# The fuzz and bench crates are workspaces of their own, outside these checks.
+# The fuzz crate is a workspace of its own, outside these checks.
 
 [graph]
 all-features = true

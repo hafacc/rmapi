@@ -30,12 +30,33 @@ include = [
   "!/src/views/fixtures.rs",
 ]
 
+autobenches = false
+
 [lib]
 name = "rmapi"
 
 [[bin]]
 name = "rmapi"
 required-features = ["cli"]
+
+# timed with `#[bench]`, so nightly only; benches/support.rs is their shared helpers
+[[bench]]
+name = "core"
+required-features = ["bindings"]
+
+[[bench]]
+name = "open"
+required-features = ["bindings"]
+
+[[bench]]
+name = "page"
+required-features = ["bindings"]
+
+# a run on a simulated network, printing a table rather than timing with `#[bench]`
+[[bench]]
+name = "network"
+harness = false
+required-features = ["bindings"]
 
 [features]
 default = ["default-platform", "native", "client", "library", "page", "template"]

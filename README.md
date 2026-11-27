@@ -97,7 +97,7 @@ no history for the library, so rmapi merges it against the last copy both sides 
 ```
 rust/       rmapi-rs
 fuzz/       its fuzz targets
-bench/      its benchmarks, and the baseline CI checks them against
+bench/      the baseline its benchmarks are checked against
 docs/       design notes, and how to release
 testdata/   pages shared by every package
 ```

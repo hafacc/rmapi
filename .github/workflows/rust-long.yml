@@ -1,7 +1,6 @@
 # The long runs for rmapi-rs: property tests with many more cases, the many-replica stress
 # tests, and every fuzz target for a few minutes; and cargo-deny, so an advisory published
-# since the last push to rust/ is seen. Weekly, and by hand. Timing is rust-bench.yml's, in
-# every build.
+# since the last push to rust/ is seen. Weekly, and by hand.
 name: rust-long
 
 on:
