@@ -64,6 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cargo release version "${{ inputs.bump }}" -p rmapi-rs --execute --no-confirm
+          # the fuzz crate reads rmapi-rs by path, and its lockfile records the version
+          cargo metadata --format-version=1 --manifest-path fuzz/Cargo.toml > /dev/null
           version=$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[] | select(.name == "rmapi-rs") | .version')
           tag="rmapi-rs-v${version}"
           grep -qx '## \[Unreleased\]' rust/CHANGELOG.md
