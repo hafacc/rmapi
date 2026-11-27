@@ -1,0 +1,70 @@
+{
+  "name": "Grid small",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "step": 52
+    },
+    {
+      "column": 235
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down",
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + column",
+        "y": 0,
+        "width": "step",
+        "height": "templateHeight"
+      },
+      "repeat": {
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            0,
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

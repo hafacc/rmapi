@@ -1,0 +1,120 @@
+{
+  "name": "Calligraphy large",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "first": 61
+    },
+    {
+      "period": 195
+    },
+    {
+      "spacing": 48
+    },
+    {
+      "slant": 72
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "first - period",
+        "width": "templateWidth",
+        "height": "period"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "pageLeft + 5",
+            "period",
+            "L",
+            "paperOriginX + templateHeight",
+            "period"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "pageLeft + 5",
+            "period + spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + spacing"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "pageLeft + 5",
+            "period + 3 * spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + 3 * spacing"
+          ],
+          "strokeDash": [
+            6.5,
+            8.5
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "pageLeft",
+            "period + 2 * spacing",
+            "L",
+            "paperOriginX + templateHeight",
+            "period + 2 * spacing"
+          ]
+        },
+        {
+          "type": "group",
+          "boundingBox": {
+            "x": "pageLeft - 24 + ((paperOriginX + 39 - pageLeft + 24) % slant + slant) % slant",
+            "y": "period",
+            "width": "slant",
+            "height": "3 * spacing"
+          },
+          "repeat": {
+            "columns": "right"
+          },
+          "children": [
+            {
+              "type": "path",
+              "data": [
+                "M",
+                0,
+                "parentHeight",
+                "L",
+                "slant",
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

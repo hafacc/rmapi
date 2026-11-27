@@ -1,0 +1,70 @@
+{
+  "name": "Cornell",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "summaryTop": 1401
+    },
+    {
+      "cueX": "paperOriginX + (templateWidth > mobileMaxWidth ? 685 : 600)"
+    },
+    {
+      "rowTop": 103
+    },
+    {
+      "rowStep": 76.4
+    }
+  ],
+  "items": [
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "paperOriginX",
+        "summaryTop",
+        "L",
+        "templateHeight",
+        "summaryTop",
+        "M",
+        "cueX",
+        0,
+        "L",
+        "cueX",
+        "summaryTop"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "cueX",
+        "y": "rowTop",
+        "width": "templateHeight",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "(summaryTop - rowTop) / rowStep + 1"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

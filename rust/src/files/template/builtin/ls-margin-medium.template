@@ -1,0 +1,75 @@
+{
+  "name": "Margin medium",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "top": "templateWidth > mobileMaxWidth ? 177.8 : 160"
+    },
+    {
+      "step": 78.7
+    },
+    {
+      "margin": "paperOriginX + 243"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "top",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            0,
+            "L",
+            "paperOriginX + templateHeight",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "margin",
+            0,
+            "L",
+            "margin",
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "name": "Week 2",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "shift": "templateWidth > mobileMaxWidth ? 0 : 75"
+    },
+    {
+      "top": "223 + shift"
+    },
+    {
+      "block": "(templateHeight - 223) / 3"
+    },
+    {
+      "labelY": 56.5
+    }
+  ],
+  "items": [
+    {
+      "type": "path",
+      "data": [
+        "M",
+        0,
+        "146 + shift",
+        "L",
+        "templateWidth",
+        "146 + shift",
+        "M",
+        0,
+        "top",
+        "L",
+        "templateWidth",
+        "top"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "top",
+        "width": "templateWidth",
+        "height": "block"
+      },
+      "repeat": {
+        "rows": 3
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            89,
+            "L",
+            "parentWidth",
+            89
+          ]
+        }
+      ]
+    },
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "templateWidth / 2",
+        "top",
+        "L",
+        "templateWidth / 2",
+        "templateHeight + shift",
+        "M",
+        "templateWidth * 3 / 4",
+        "top + 2 * block",
+        "L",
+        "templateWidth * 3 / 4",
+        "templateHeight + shift"
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Week",
+      "fontSize": 72,
+      "position": {
+        "x": "templateWidth / 2 - textWidth / 2",
+        "y": "96 + shift"
+      }
+    },
+    {
+      "type": "text",
+      "text": "WEEK\tNUMBER:",
+      "fontSize": 25,
+      "position": {
+        "x": 30,
+        "y": "194 + shift"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Monday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth / 4 - textWidth / 2",
+        "y": "top + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Tuesday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth * 3 / 4 - textWidth / 2",
+        "y": "top + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Wednesday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth / 4 - textWidth / 2",
+        "y": "top + block + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Thursday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth * 3 / 4 - textWidth / 2",
+        "y": "top + block + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Friday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth / 4 - textWidth / 2",
+        "y": "top + 2 * block + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Saturday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth * 5 / 8 - textWidth / 2",
+        "y": "top + 2 * block + labelY"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Sunday",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth * 7 / 8 - textWidth / 2",
+        "y": "top + 2 * block + labelY"
+      }
+    }
+  ]
+}

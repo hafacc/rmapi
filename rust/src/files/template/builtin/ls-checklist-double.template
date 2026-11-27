@@ -1,0 +1,157 @@
+{
+  "name": "Checklist double",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "deadlineX": "templateWidth / 2 + (templateWidth > mobileMaxWidth ? 750 : 429)"
+    },
+    {
+      "deadlineY": "templateWidth > mobileMaxWidth ? 110 : 137"
+    },
+    {
+      "deadlineRuleY": 149
+    },
+    {
+      "rowTop": 228
+    },
+    {
+      "rowStep": 97.4
+    },
+    {
+      "box": 55
+    },
+    {
+      "pageRight": "paperOriginX + templateHeight"
+    },
+    {
+      "leftBoxX": "paperOriginX + (templateWidth > mobileMaxWidth ? 84 : 120)"
+    },
+    {
+      "leftRuleX": "paperOriginX + 210"
+    },
+    {
+      "leftRuleEnd": "pageRight - (templateWidth > mobileMaxWidth ? 960 : 841.5)"
+    },
+    {
+      "rightBoxX": "pageRight - (templateWidth > mobileMaxWidth ? 882.5 : 789)"
+    },
+    {
+      "rightRuleX": "pageRight - (templateWidth > mobileMaxWidth ? 755 : 661.5)"
+    },
+    {
+      "rightRuleEnd": "pageRight - 55"
+    }
+  ],
+  "items": [
+    {
+      "type": "text",
+      "text": "Deadline",
+      "fontSize": 24,
+      "position": {
+        "x": "deadlineX",
+        "y": "deadlineY"
+      }
+    },
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "paperOriginX",
+        "deadlineRuleY",
+        "L",
+        "pageRight",
+        "deadlineRuleY"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "rowTop",
+        "width": "templateWidth",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "leftBoxX",
+            0,
+            "L",
+            "leftBoxX + box",
+            0,
+            "L",
+            "leftBoxX + box",
+            "box",
+            "L",
+            "leftBoxX",
+            "box",
+            "L",
+            "leftBoxX",
+            0,
+            "Z",
+            "M",
+            "leftRuleX",
+            "box",
+            "L",
+            "leftRuleEnd",
+            "box"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "rowTop",
+        "width": "templateWidth",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "rightBoxX",
+            0,
+            "L",
+            "rightBoxX + box",
+            0,
+            "L",
+            "rightBoxX + box",
+            "box",
+            "L",
+            "rightBoxX",
+            "box",
+            "L",
+            "rightBoxX",
+            0,
+            "Z",
+            "M",
+            "rightRuleX",
+            "box",
+            "L",
+            "rightRuleEnd",
+            "box"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b047dd54a30985097b19a49e9b9192a9bb40ff4572e8be3ea27f343f6c944e3a # shrinks to start = 0, ops = [Stroke { layer: Pick(0), at: Pick(0) }, Erase([Pick(0)]), Stroke { layer: Pick(0), at: Pick(4451206610000658373) }]
+cc 0c17ee1bfad09f440d39971b9a4eb2c5927354134f3b7ff4d3c6338fb99d94ef # shrinks to start = 0, ops = []
+cc b6bae577314b2fcc50208af7019ce86a1826bbc61e30a20b7c4545835760f99c # shrinks to ops = [Replace(Pick(0), Pick(0), "")]
+cc 98ee2c9668e3671f84cf30a8133a3a141a66687856fefb81ea34ce2593c58462 # shrinks to start = 4, ops = [Stroke { layer: Pick(0), at: Pick(6804482278986146082) }, Stroke { layer: Pick(0), at: Pick(2159436889445594818) }, Stroke { layer: Pick(0), at: Pick(0) }]
+cc b146149978ee08b9fc3e3a6c26111c984cf9e57e603b2f9912710ffcf177e7a2 # shrinks to start = 1, ops = [Erase([Pick(0)]), Erase([Pick(1127733998696201330), Pick(95251852346791609)]), AddLayer]

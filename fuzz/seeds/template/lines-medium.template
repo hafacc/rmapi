@@ -1,0 +1,52 @@
+{
+  "name": "Lines medium",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "first": 178.5
+    },
+    {
+      "step": 78.75
+    },
+    {
+      "foot": 118.5
+    },
+    {
+      "rule": "#00000080"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "first",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "(templateHeight - foot - first) / step + 1.001"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 1,
+          "strokeColor": "rule",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

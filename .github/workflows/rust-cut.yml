@@ -1,0 +1,79 @@
+# Cut an rmapi-rs release: the sole writer to main -- bump + changelog + tag, then dispatch
+# release off the tag.
+#
+# Tags are per package, since this repo will hold more than one: rmapi-rs-v<version> here,
+# and rmapi-js-v<version> and rmapi-kt-v<version> for the others, so no two packages' tags
+# can collide.
+name: rust-cut
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type"
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/rust-build.yml
+
+  cut:
+    needs: gate
+    runs-on: ubuntu-latest
+    # one cut at a time, across the packages, so each commits onto the main the last one pushed;
+    # a queue, since a group otherwise keeps only one waiting run and cancels the one before it
+    concurrency:
+      group: cut
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write # push the bump + tag
+      actions: write # dispatch release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main # the tip now, which another package's cut may have moved since the build
+          fetch-depth: 0 # the changes since the built commit
+      - name: Check main has not changed rmapi-rs since its build
+        working-directory: .
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "a cut runs on main, not $GITHUB_REF" >&2
+            exit 1
+          fi
+          if bash .github/changed.sh "$GITHUB_SHA" | grep -qxF rmapi-rs; then
+            echo "main has changed rmapi-rs since the build of $GITHUB_SHA; cut again" >&2
+            exit 1
+          fi
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: cargo-release
+      - name: Bump, tag, and trigger release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo release version "${{ inputs.bump }}" -p rmapi-rs --execute --no-confirm
+          version=$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[] | select(.name == "rmapi-rs") | .version')
+          tag="rmapi-rs-v${version}"
+          grep -qx '## \[Unreleased\]' rust/CHANGELOG.md
+          sed -i "s/^## \[Unreleased\]$/&\n\n## [${version}] - $(date -u +%F)/" rust/CHANGELOG.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(rust): release rmapi-rs ${version}"
+          # branch first, tag second (never --follow-tags): a moved main is rejected before the tag exists
+          git push origin HEAD:main
+          git tag -a "${tag}" -m "rmapi-rs ${version}"
+          git push origin "${tag}"
+          # token-pushed tags don't fire on:push, so dispatch instead
+          gh workflow run rust-release.yml --ref main -f tag="${tag}"

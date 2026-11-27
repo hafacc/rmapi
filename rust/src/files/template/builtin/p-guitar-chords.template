@@ -1,0 +1,103 @@
+{
+  "name": "Guitar chords",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "compact": "templateWidth <= mobileMaxWidth"
+    },
+    {
+      "columns": "compact ? 2 : 4"
+    },
+    {
+      "top": "compact ? 120 : 154"
+    },
+    {
+      "across": 297
+    },
+    {
+      "step": 339
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "templateWidth / 2 - (compact ? 252.5 : 550.75)",
+        "y": "top",
+        "width": "across",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": 5,
+        "columns": "columns"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 2,
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            208,
+            0,
+            "L",
+            208,
+            238,
+            "L",
+            0,
+            238,
+            "L",
+            0,
+            0,
+            "Z"
+          ]
+        },
+        {
+          "type": "path",
+          "data": [
+            "M",
+            41.5,
+            0,
+            "L",
+            41.5,
+            238,
+            "M",
+            83,
+            0,
+            "L",
+            83,
+            238,
+            "M",
+            124.5,
+            0,
+            "L",
+            124.5,
+            238,
+            "M",
+            166,
+            0,
+            "L",
+            166,
+            238,
+            "M",
+            0,
+            12.5,
+            "L",
+            208,
+            12.5
+          ]
+        }
+      ]
+    }
+  ]
+}

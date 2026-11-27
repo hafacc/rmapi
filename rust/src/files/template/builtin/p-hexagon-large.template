@@ -1,0 +1,117 @@
+{
+  "name": "Hexagon large",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "across": 112.1
+    },
+    {
+      "side": 64.8
+    },
+    {
+      "column": 234.2
+    },
+    {
+      "top": -147.4
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + column",
+        "y": "top - side * 3",
+        "width": "across",
+        "height": "side * 3"
+      },
+      "repeat": {
+        "rows": "down",
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "group",
+          "boundingBox": {
+            "x": 0,
+            "y": "parentHeight",
+            "width": "parentWidth",
+            "height": "parentHeight"
+          },
+          "children": [
+            {
+              "type": "path",
+              "data": [
+                "M",
+                0,
+                0,
+                "L",
+                "across / 2",
+                "side / 2"
+              ]
+            },
+            {
+              "type": "path",
+              "data": [
+                "M",
+                "across / 2",
+                "side / 2",
+                "L",
+                "across / 2",
+                "side * 3 / 2"
+              ]
+            },
+            {
+              "type": "path",
+              "data": [
+                "M",
+                "across / 2",
+                "side / 2",
+                "L",
+                "across",
+                0
+              ]
+            },
+            {
+              "type": "path",
+              "data": [
+                "M",
+                0,
+                "side * 2",
+                "L",
+                "across / 2",
+                "side * 3 / 2"
+              ]
+            },
+            {
+              "type": "path",
+              "data": [
+                "M",
+                "across / 2",
+                "side * 3 / 2",
+                "L",
+                "across",
+                "side * 2"
+              ]
+            },
+            {
+              "type": "path",
+              "data": [
+                "M",
+                "across",
+                "side * 2",
+                "L",
+                "across",
+                "side * 3"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "name": "Dayplanner",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "landscape",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "top": "templateWidth > mobileMaxWidth ? 0 : 76"
+    },
+    {
+      "pageRight": "paperOriginX + templateHeight"
+    },
+    {
+      "rowTop": "top + 379"
+    },
+    {
+      "rowStep": 116.5
+    },
+    {
+      "hours": "(templateWidth + 120 - (pageLeft < 0 ? top : 0)) / rowStep"
+    },
+    {
+      "dateX": "templateWidth > mobileMaxWidth ? templateWidth / 2 + 720 : pageRight - 250"
+    }
+  ],
+  "items": [
+    {
+      "type": "text",
+      "text": "Day:",
+      "fontSize": 72,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? templateWidth / 2 - 590 : paperOriginX + 150",
+        "y": "top + 95"
+      }
+    },
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "paperOriginX",
+        "top + 145",
+        "L",
+        "pageRight",
+        "top + 145",
+        "M",
+        "paperOriginX",
+        "top + 245",
+        "L",
+        "pageRight",
+        "top + 245"
+      ]
+    },
+    {
+      "type": "text",
+      "text": "TIME",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? templateWidth / 2 - 908 : paperOriginX + 43",
+        "y": "top + 205"
+      }
+    },
+    {
+      "type": "text",
+      "text": "DATE",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX",
+        "y": "top + 205"
+      }
+    },
+    {
+      "type": "text",
+      "text": "/",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX + 100",
+        "y": "top + 205"
+      }
+    },
+    {
+      "type": "text",
+      "text": "/",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX + 145",
+        "y": "top + 205"
+      }
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + 186",
+        "y": "rowTop",
+        "width": "templateHeight",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "hours - hours % 1"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}
