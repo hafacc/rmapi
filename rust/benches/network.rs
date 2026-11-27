@@ -4,26 +4,27 @@
 //! 50 Mbit/s and sixteen requests in flight. It runs on tokio's paused clock.
 //!
 //! ```sh
-//! cargo bench --manifest-path bench/core/Cargo.toml --bench network
+//! cargo bench --features bindings --bench network
 //! ```
 
-#![allow(
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::missing_assert_message,
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::print_stdout,
-    missing_docs,
     reason = "a benchmark"
 )]
 
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     clippy::unused_async_trait_impl,
     reason = "an account shared with the allocation test, whose platform calls are async"
 )]
-#[path = "../../../rust/tests/support/account.rs"]
+#[path = "../tests/support/account.rs"]
 mod account;
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "each benchmark uses some of the shared helpers"

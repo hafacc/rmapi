@@ -1,6 +1,6 @@
-# Build, lint and test rmapi-rs, the crate in rust/, check that the fuzz targets still compile,
-# lint and are formatted, check its dependencies with cargo-deny, and time its benchmarks
-# against bench/baseline.json (rust-bench.yml), which also builds bench/core.
+# Build, lint and test rmapi-rs, the crate in rust/, check that the fuzz targets and the
+# benchmarks still compile, lint and are formatted, and check its dependencies with cargo-deny.
+# The benchmarks themselves are run by hand; see "Testing" in rust/README.md.
 name: rust-build
 
 on:
@@ -46,7 +46,7 @@ jobs:
         RUSTFLAGS: -D warnings
     # no features, the default ones, each feature alone, and all of them
     - name: Run lints on every feature on its own
-      run: cargo hack --each-feature clippy --verbose -p rmapi-rs --all-targets -- -D warnings
+      run: cargo hack --each-feature clippy --verbose -p rmapi-rs --lib --bins --tests --examples -- -D warnings
     - name: Run lints on the raw protocol on wasm
       run: cargo clippy --verbose -p rmapi-rs --target wasm32-unknown-unknown --no-default-features -- -D warnings
     - name: Run lints on the client, library, page codec, templates and archives on wasm
@@ -103,8 +103,17 @@ jobs:
     - name: Check the fuzz targets' formatting
       run: cargo fmt --check --manifest-path fuzz/Cargo.toml
 
+  # `#[bench]` needs nightly, so the benchmarks are linted on their own; cargo fmt above
+  # already formats them
   bench:
-    uses: ./.github/workflows/rust-bench.yml
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install nightly Rust
+      run: rustup toolchain install nightly --profile minimal --component clippy
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - name: Lint the benchmarks
+      run: cargo +nightly clippy --verbose --locked -p rmapi-rs --benches --features bindings -- -D warnings
 
   # licenses, advisories, duplicate versions and sources of every dependency; see deny.toml
   deny:

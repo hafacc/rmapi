@@ -3490,7 +3490,7 @@ async fn waiting_for_a_version_is_woken_once_however_often_it_is_polled() {
     let counted = std::sync::Arc::new(Counting(AtomicUsize::new(0)));
     let waker = std::sync::Arc::clone(&counted).into();
     let mut context = Context::from_waker(&waker);
-    let mut waiting = Box::pin(library.wait_for_change(library.version()));
+    let mut waiting = std::pin::pin!(library.wait_for_change(library.version()));
     for _ in 0..100 {
         assert!(waiting.as_mut().poll(&mut context).is_pending());
     }

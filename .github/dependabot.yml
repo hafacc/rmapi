@@ -14,12 +14,6 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-  - package-ecosystem: cargo
-    directory: /bench/core
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

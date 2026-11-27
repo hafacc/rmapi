@@ -18,6 +18,6 @@ touched() {
   grep -qE "$shared|$1" <<< "$changed"
 }
 
-if touched '^(rust/|bench/|fuzz/|README\.md$|Cargo\.(toml|lock)$|deny\.toml$|clippy\.toml$|\.github/workflows/rust-(build|bench)\.yml$)'; then
+if touched '^(rust/|bench/|fuzz/|README\.md$|Cargo\.(toml|lock)$|deny\.toml$|clippy\.toml$|\.github/workflows/rust-build\.yml$)'; then
   echo rmapi-rs
 fi
