@@ -393,7 +393,7 @@ mod tests {
         let coalescer: Coalescer<Once, u32, String> = coalescer();
         let (sent, answer) = join(
             async {
-                let mut leading = Box::pin(coalescer.call(Once(3), async |_: &[Once]| {
+                let mut leading = std::pin::pin!(coalescer.call(Once(3), async |_: &[Once]| {
                     std::future::pending::<()>().await;
                     Vec::new()
                 }));
@@ -504,7 +504,7 @@ mod tests {
         // and one whose leader left while the call was out
         let (sent, answer) = join(
             async {
-                let mut leading = Box::pin(coalescer.call(3, async |items: &[u32]| {
+                let mut leading = std::pin::pin!(coalescer.call(3, async |items: &[u32]| {
                     std::future::pending::<()>().await;
                     items.iter().copied().map(Ok).collect()
                 }));
@@ -524,7 +524,8 @@ mod tests {
     async fn a_batch_stays_open_for_as_long_as_each_round_brings_a_member() {
         let coalescer = coalescer();
         let calls = Mutex::new(Vec::new());
-        let mut leader = Box::pin(coalescer.call(0, async |items: &[u32]| doubled(&calls, items)));
+        let mut leader =
+            std::pin::pin!(coalescer.call(0, async |items: &[u32]| doubled(&calls, items)));
         assert!(leader.as_mut().now_or_never().is_none());
         let mut members = Vec::new();
         for item in 1..=20 {
@@ -550,7 +551,8 @@ mod tests {
     async fn a_trickle_ends_when_the_batch_is_full() {
         let coalescer = coalescer();
         let calls = Mutex::new(Vec::new());
-        let mut leader = Box::pin(coalescer.call(0, async |items: &[u32]| doubled(&calls, items)));
+        let mut leader =
+            std::pin::pin!(coalescer.call(0, async |items: &[u32]| doubled(&calls, items)));
         assert!(leader.as_mut().now_or_never().is_none());
         #[expect(
             clippy::collection_is_never_read,
