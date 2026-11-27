@@ -1,0 +1,47 @@
+{
+  "name": "Lined top",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "bottom": "templateWidth > mobileMaxWidth ? 1024 : templateHeight / 2"
+    },
+    {
+      "step": 78.7
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "bottom",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "up"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            0,
+            "L",
+            "paperOriginX + templateHeight",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

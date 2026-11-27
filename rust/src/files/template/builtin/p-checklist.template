@@ -1,0 +1,101 @@
+{
+  "name": "Checklist",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "deadlineX": "templateWidth / 2 + (templateWidth > mobileMaxWidth ? 522 : 265)"
+    },
+    {
+      "deadlineY": "templateWidth > mobileMaxWidth ? 152 : 138"
+    },
+    {
+      "deadlineRuleY": "templateWidth > mobileMaxWidth ? 192 : 179"
+    },
+    {
+      "rowTop": "templateWidth > mobileMaxWidth ? 270 : 257"
+    },
+    {
+      "rowStep": 97.4
+    },
+    {
+      "box": 55
+    },
+    {
+      "boxX": "templateWidth > mobileMaxWidth ? paperOriginX + 320 : 80"
+    },
+    {
+      "ruleX": "boxX + 125"
+    }
+  ],
+  "items": [
+    {
+      "type": "text",
+      "text": "Deadline",
+      "fontSize": 24,
+      "position": {
+        "x": "deadlineX",
+        "y": "deadlineY"
+      }
+    },
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "-deadlineX",
+        "deadlineRuleY",
+        "L",
+        "templateHeight",
+        "deadlineRuleY"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "rowTop",
+        "width": "templateWidth",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "boxX",
+            0,
+            "L",
+            "boxX + box",
+            0,
+            "L",
+            "boxX + box",
+            "box",
+            "L",
+            "boxX",
+            "box",
+            "L",
+            "boxX",
+            0,
+            "Z",
+            "M",
+            "ruleX",
+            "box",
+            "L",
+            "ruleX + templateHeight",
+            "box"
+          ]
+        }
+      ]
+    }
+  ]
+}

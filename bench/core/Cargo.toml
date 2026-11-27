@@ -1,0 +1,33 @@
+[package]
+name = "rmapi-bench"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[dependencies]
+futures-util = { version = "0.3.33", default-features = false, features = ["alloc"] }
+rmapi-rs = { path = "../../rust", default-features = false, features = ["default-platform", "client", "library", "page", "bindings"] }
+const-hex = "1.19"
+serde_json = "1.0"
+sha2 = { version = "0.11", default-features = false }
+tokio = { version = "1", features = ["rt", "test-util", "time"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+# its own workspace, so the crate's never builds it: `#[bench]` needs nightly, and the
+# crate's checks run on stable and its minimum version
+[workspace]
+members = ["."]
+
+# rust-objcopy crashes stripping a bench binary on macOS, and nothing here ships
+[profile.bench]
+strip = "none"
+
+# a run on a simulated network, printing a table rather than timing with `#[bench]`
+[[bench]]
+name = "network"
+harness = false

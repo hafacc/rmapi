@@ -1,0 +1,57 @@
+{
+  "name": "Isometric",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "across": 116.8
+    },
+    {
+      "step": 67.5
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + across * 1.5",
+        "y": 0,
+        "width": "across",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down",
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "parentWidth",
+            0,
+            "L",
+            0,
+            "parentHeight",
+            "L",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            "parentHeight",
+            "M",
+            "parentWidth / 2",
+            0,
+            "L",
+            "parentWidth / 2",
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

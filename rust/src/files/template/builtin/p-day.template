@@ -1,0 +1,118 @@
+{
+  "name": "Day",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "shift": "templateWidth > mobileMaxWidth ? 0 : 77"
+    },
+    {
+      "rowTop": "379 + shift"
+    },
+    {
+      "rowStep": 116.5
+    },
+    {
+      "ruleX": "templateWidth > mobileMaxWidth ? 186 : 120"
+    },
+    {
+      "dateX": "templateWidth > mobileMaxWidth ? templateWidth / 2 + 490 : templateWidth - 250"
+    }
+  ],
+  "items": [
+    {
+      "type": "text",
+      "text": "Day:",
+      "fontSize": 72,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? templateWidth / 2 - 355 : 150",
+        "y": "95 + shift"
+      }
+    },
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "paperOriginX",
+        "145 + shift",
+        "L",
+        "templateHeight",
+        "145 + shift",
+        "M",
+        "paperOriginX",
+        "245 + shift",
+        "L",
+        "templateHeight",
+        "245 + shift"
+      ]
+    },
+    {
+      "type": "text",
+      "text": "TIME",
+      "fontSize": 32,
+      "position": {
+        "x": "templateWidth > mobileMaxWidth ? templateWidth / 2 - 660 : 43",
+        "y": "205 + shift"
+      }
+    },
+    {
+      "type": "text",
+      "text": "DATE",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX",
+        "y": "205 + shift"
+      }
+    },
+    {
+      "type": "text",
+      "text": "/",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX + 100",
+        "y": "205 + shift"
+      }
+    },
+    {
+      "type": "text",
+      "text": "/",
+      "fontSize": 24,
+      "position": {
+        "x": "dateX + 145",
+        "y": "205 + shift"
+      }
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "ruleX",
+        "y": "rowTop",
+        "width": "templateHeight",
+        "height": "rowStep"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

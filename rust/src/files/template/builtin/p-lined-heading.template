@@ -1,0 +1,64 @@
+{
+  "name": "Lined heading",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "heading": 187
+    },
+    {
+      "headingMargin": "templateWidth > mobileMaxWidth ? 218 : 700"
+    },
+    {
+      "top": 287
+    },
+    {
+      "step": 78.7
+    }
+  ],
+  "items": [
+    {
+      "type": "path",
+      "data": [
+        "M",
+        "headingMargin",
+        "heading",
+        "L",
+        "templateWidth - headingMargin",
+        "heading"
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": "top",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            "paperOriginX",
+            0,
+            "L",
+            "paperOriginX + templateHeight",
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

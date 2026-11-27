@@ -1,0 +1,7 @@
+page 1 true
+scene 0:0 true true 1620x2160
+layerSet 0:1 x true
+layerReset 0:1 [layer 0:11]
+layerSet 0:11 x4c617965722031 true
+layerReset 0:11 []
+textReset x7479706564 [] [1] c07d400000000000 406d400000000000 446a0000

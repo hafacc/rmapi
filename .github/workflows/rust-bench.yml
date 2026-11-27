@@ -1,0 +1,52 @@
+# Benchmarks: the Rust core's hot paths with nightly Rust's built-in benchmarks, run by every
+# rust-build and as a gate before rust-release publishes. Each run's figures are uploaded, and
+# the run fails when one grows past bench/baseline.json's tolerance; see "Testing" in
+# rust/README.md for how to refresh the baseline.
+name: rust-bench
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "What to check out, when not the commit that triggered the caller"
+        required: false
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+    - name: Install nightly Rust
+      run: rustup toolchain install nightly --profile minimal --component clippy
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: bench/core
+    - name: Check the benchmarks' formatting
+      run: cargo fmt --check --manifest-path bench/core/Cargo.toml
+    - name: Lint the benchmarks
+      run: cargo +nightly clippy --locked --all-targets --manifest-path bench/core/Cargo.toml -- -D warnings
+    - name: Time the core
+      run: cargo +nightly bench --locked --manifest-path bench/core/Cargo.toml | tee core.txt
+    - name: Compare with the baseline
+      run: bun bench/compare.ts core core.txt --out=core.json
+    - name: Keep the figures
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: bench-core
+        path: |
+          core.txt
+          core.json

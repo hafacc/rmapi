@@ -1,0 +1,73 @@
+{
+  "name": "Grid medium",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "step": "1800 / 23"
+    },
+    {
+      "rule": "#00000080"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0,
+        "y": 0.5,
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 1,
+          "strokeColor": "rule",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": 0.5,
+        "y": 0,
+        "width": "step",
+        "height": "templateHeight"
+      },
+      "repeat": {
+        "columns": "right"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 1,
+          "strokeColor": "rule",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            0,
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

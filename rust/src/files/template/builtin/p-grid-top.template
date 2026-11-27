@@ -1,0 +1,79 @@
+{
+  "name": "Grid top",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "wide": "templateWidth > mobileMaxWidth"
+    },
+    {
+      "step": 78.3
+    },
+    {
+      "column": 234.9
+    },
+    {
+      "edge": "wide ? 939 : templateHeight / 2"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX",
+        "y": "edge",
+        "width": "templateWidth",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "up",
+        "columns": "right"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "paperOriginX + column",
+        "y": 0,
+        "width": "step",
+        "height": "edge"
+      },
+      "repeat": {
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            0,
+            "parentHeight"
+          ]
+        }
+      ]
+    }
+  ]
+}

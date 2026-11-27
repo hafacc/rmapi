@@ -1,0 +1,67 @@
+{
+  "name": "Dots S bottom",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "wide": "templateWidth > mobileMaxWidth"
+    },
+    {
+      "step": 42.5
+    },
+    {
+      "column": "wide ? paperOriginX + 234 : 6.5"
+    },
+    {
+      "edge": "wide ? 978 : templateHeight / 2"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "column",
+        "y": "edge",
+        "width": "step",
+        "height": "step"
+      },
+      "repeat": {
+        "rows": "down",
+        "columns": "infinite"
+      },
+      "children": [
+        {
+          "type": "path",
+          "strokeWidth": 1,
+          "strokeColor": "#000000",
+          "fillColor": "#000000",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            1,
+            0,
+            "L",
+            1,
+            1,
+            "L",
+            0,
+            1,
+            "L",
+            0,
+            0,
+            "Z"
+          ]
+        }
+      ]
+    }
+  ]
+}

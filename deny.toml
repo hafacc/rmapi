@@ -1,0 +1,66 @@
+# cargo-deny's checks over the workspace's dependencies, run by rust-build.yml on a push and
+# by rust-long.yml each week:
+#   cargo deny --all-features check
+# The fuzz and bench crates are workspaces of their own, outside these checks.
+
+[graph]
+all-features = true
+
+[advisories]
+# every advisory fails the check, unmaintained and unsound crates included; an exception
+# goes in `ignore` with the advisory's id and why it does not apply
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# the licenses the dependency tree uses, all permissive; MPL-2.0 only where it is named below
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    # webpki-roots, the Mozilla root certificates as data
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+exceptions = [
+    # imbl, the persistent maps the sync library's tree is held in: the same file-level
+    # copyleft, linked as-is
+    { allow = ["MPL-2.0"], crate = "imbl" },
+    { allow = ["MPL-2.0"], crate = "imbl-sized-chunks" },
+]
+
+[licenses.private]
+# the workspace's own crates
+ignore = true
+
+[bans]
+# two versions of one crate cost build time and size, so a new pair fails the check; the
+# pairs the tree has today, each from dependencies agreeing on nothing newer, are in `skip`
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # tls is rustls throughout, so no build needs a system openssl
+    { crate = "native-tls", reason = "tls is rustls" },
+    { crate = "openssl", reason = "tls is rustls" },
+    { crate = "openssl-sys", reason = "tls is rustls" },
+]
+# the older version of each pair, with the dependency that still asks for it; a pair that
+# only tests bring in is not counted
+skip = [
+    { crate = "cpufeatures@0.2", reason = "const-hex, on x86" },
+    { crate = "getrandom@0.2", reason = "ring" },
+    { crate = "rand_core@0.9", reason = "imbl" },
+    { crate = "syn@2", reason = "jni's macros, through reqwest's rustls-platform-verifier; not yet on syn 3" },
+    { crate = "webpki-roots@0.26", reason = "tokio-tungstenite; it re-exports 1.0" },
+    { crate = "windows-sys@0.52", reason = "ring, on windows" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

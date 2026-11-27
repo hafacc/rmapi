@@ -1,0 +1,114 @@
+# Build, lint and test rmapi-rs, the crate in rust/, check that the fuzz targets still compile,
+# lint and are formatted, check its dependencies with cargo-deny, and time its benchmarks
+# against bench/baseline.json (rust-bench.yml), which also builds bench/core.
+name: rust-build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    # the runner's own Rust can be older than the crate's rust-version, which tracks stable.
+    # The wasm target: the point of the platform trait is that the core needs no http client,
+    # no clock, and no runtime; feature-gated code that only ever builds with defaults on rots
+    # quietly
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+        components: clippy, rustfmt, llvm-tools-preview
+        targets: wasm32-unknown-unknown
+    # docs.rs builds with nightly
+    - name: Install nightly
+      run: rustup toolchain install nightly --profile minimal
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+      with:
+        tool: cargo-llvm-cov
+    - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+      with:
+        tool: cargo-hack
+    - name: Check Cargo.lock is current
+      run: cargo fetch --locked
+    - name: Check every feature on its own, as a dependent builds it
+      run: cargo hack --each-feature --no-dev-deps check --verbose -p rmapi-rs
+      env:
+        RUSTFLAGS: -D warnings
+    # no features, the default ones, each feature alone, and all of them
+    - name: Run lints on every feature on its own
+      run: cargo hack --each-feature clippy --verbose -p rmapi-rs --all-targets -- -D warnings
+    - name: Run lints on the raw protocol on wasm
+      run: cargo clippy --verbose -p rmapi-rs --target wasm32-unknown-unknown --no-default-features -- -D warnings
+    - name: Run lints on the client, library, page codec, templates and archives on wasm
+      run: cargo clippy --verbose -p rmapi-rs --target wasm32-unknown-unknown --no-default-features --features default-platform,client,library,page,template,archive,bindings -- -D warnings
+    - name: Run tests with coverage
+      run: cargo llvm-cov --verbose -p rmapi-rs --all-features --fail-under-lines 90
+    # cargo-llvm-cov leaves doc tests out
+    - name: Run the doc examples
+      run: cargo test --verbose --doc -p rmapi-rs --all-features
+    # with the doc examples: one that needs a feature that is off compiles to nothing
+    - name: Run tests without default features
+      run: cargo test --verbose -p rmapi-rs --no-default-features
+    - name: Run tests with the features the README names for a platform of your own
+      run: cargo test --verbose -p rmapi-rs --no-default-features --features client,library,page
+    - name: Check docs
+      run: RUSTDOCFLAGS="-D warnings" cargo doc --verbose --workspace --all-features --no-deps
+    - name: Check docs on every feature on its own
+      run: cargo hack --each-feature doc --verbose -p rmapi-rs --no-deps
+      env:
+        RUSTDOCFLAGS: -D warnings
+    - name: Check docs with the features the wasm lint and the README name
+      run: |
+        cargo doc --verbose -p rmapi-rs --no-deps --no-default-features --features client,library,page
+        cargo doc --verbose -p rmapi-rs --no-deps --no-default-features --features client,library,page,archive
+      env:
+        RUSTDOCFLAGS: -D warnings
+    - name: Check docs as docs.rs builds them
+      run: cargo +nightly doc --verbose -p rmapi-rs --all-features --no-deps
+      env:
+        RUSTDOCFLAGS: --cfg docsrs -D warnings
+    - name: Check formatting
+      run: cargo fmt --verbose --check
+
+  # the fuzz targets, and the module of the crate only they see, run for real in rust-long.yml
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+        components: clippy, rustfmt
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: fuzz
+    - name: Check the fuzz targets compile
+      run: cargo check --verbose --locked --manifest-path fuzz/Cargo.toml
+      env:
+        RUSTFLAGS: --cfg fuzzing
+    - name: Lint the fuzz targets
+      run: cargo clippy --verbose --locked --manifest-path fuzz/Cargo.toml -- -D warnings
+      env:
+        RUSTFLAGS: --cfg fuzzing
+    - name: Check the fuzz targets' formatting
+      run: cargo fmt --check --manifest-path fuzz/Cargo.toml
+
+  bench:
+    uses: ./.github/workflows/rust-bench.yml
+
+  # licenses, advisories, duplicate versions and sources of every dependency; see deny.toml
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1

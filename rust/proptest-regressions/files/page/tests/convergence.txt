@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 96bbd93b8e5a0be4e64d70838cf63eb4ff8fe7065d431d522bdc617fab9db3e8 # shrinks to uuids = ["1a2b3c4d-5e6f-4a7b-8c9d-0000000000d7", "55550000-0000-0000-0000-000000000040", "5c3d2e1f-0a9b-4c8d-9e7f-6a5b4c3d2e1f"], tablet_ops = [], rounds = [([[Stroke { layer: Index(0), at: Index(0) }], [Stroke { layer: Index(2309), at: Index(14617145620172175801) }], [Hide { layer: Index(12112977127590586684), visible: false }, Rename { layer: Index(7840721694126562029), name: 77 }, Hide { layer: Index(15161262261571493697), visible: false }, Glyph { layer: Index(15234463317225494361), at: Index(5957179143695999870) }, Rename { layer: Index(13655343130714146554), name: 33 }, Stroke { layer: Index(12883106311103039022), at: Index(6062940317595253021) }, Stroke { layer: Index(9253598206257145745), at: Index(6337350255810470580) }], [Stroke { layer: Index(14901178634420240174), at: Index(2724626202511141009) }, Stroke { layer: Index(5370542820665569694), at: Index(17783036573960630422) }, Stroke { layer: Index(13162471005826635631), at: Index(3127509026574548942) }, Stroke { layer: Index(965007053182643204), at: Index(16571329804630479214) }, Erase(Index(3913447995881964514)), Hide { layer: Index(8733751062580507521), visible: true }]], [])]

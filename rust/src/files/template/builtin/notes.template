@@ -1,0 +1,371 @@
+{
+  "name": "Notes",
+  "author": "rmapi",
+  "iconData": "",
+  "categories": [],
+  "orientation": "portrait",
+  "templateVersion": "1.0.0",
+  "formatVersion": 1,
+  "constants": [
+    {
+      "mobileMaxWidth": 1000
+    },
+    {
+      "staffWidth": "templateWidth > mobileMaxWidth ? 1325 : 580"
+    },
+    {
+      "side": "(templateWidth - staffWidth) / 2"
+    },
+    {
+      "staffHeight": 107
+    },
+    {
+      "staffLine": "staffHeight / 4"
+    },
+    {
+      "staff1": "templateWidth > mobileMaxWidth ? 240.7 : 120"
+    },
+    {
+      "staff2": "templateWidth > mobileMaxWidth ? 456 : 335.3"
+    },
+    {
+      "staff3": "templateWidth > mobileMaxWidth ? 671.3 : 550.6"
+    },
+    {
+      "staff4": "templateWidth > mobileMaxWidth ? 885.3 : 765.9"
+    },
+    {
+      "staff5": "templateWidth > mobileMaxWidth ? 1099.5 : 980.1"
+    },
+    {
+      "staff6": "templateWidth > mobileMaxWidth ? 1313.7 : 1194.3"
+    },
+    {
+      "staff7": "templateWidth > mobileMaxWidth ? 1527.9 : 1408.5"
+    }
+  ],
+  "items": [
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff1",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff2",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff3",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff4",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff5",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff6",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "boundingBox": {
+        "x": "side",
+        "y": "staff7",
+        "width": "staffWidth",
+        "height": "staffHeight"
+      },
+      "children": [
+        {
+          "type": "path",
+          "data": [
+            "M",
+            0,
+            0,
+            "L",
+            "parentWidth",
+            0,
+            "M",
+            0,
+            "1 * staffLine",
+            "L",
+            "parentWidth",
+            "1 * staffLine",
+            "M",
+            0,
+            "2 * staffLine",
+            "L",
+            "parentWidth",
+            "2 * staffLine",
+            "M",
+            0,
+            "3 * staffLine",
+            "L",
+            "parentWidth",
+            "3 * staffLine",
+            "M",
+            0,
+            "4 * staffLine",
+            "L",
+            "parentWidth",
+            "4 * staffLine"
+          ]
+        }
+      ]
+    }
+  ]
+}
