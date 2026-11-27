@@ -3,7 +3,7 @@
 //! about the same on a page of 100 strokes as on one of 5,000
 //!
 //! ```sh
-//! cargo +nightly bench --manifest-path bench/core/Cargo.toml --bench open
+//! cargo +nightly bench --features bindings --bench open
 //! ```
 //!
 //! An edit is never undone, so a page a benchmark keeps drawing on grows. Each benchmark
@@ -12,24 +12,26 @@
 //! its size.
 
 #![feature(test)]
-#![allow(
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::missing_assert_message,
+    unstable_features,
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::unused_async_trait_impl,
-    missing_docs,
     reason = "a benchmark"
 )]
 
 extern crate test;
 
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "an account shared with the allocation test"
 )]
-#[path = "../../../rust/tests/support/account.rs"]
+#[path = "../tests/support/account.rs"]
 mod account;
-#[allow(
+#[expect(
     dead_code,
     unreachable_pub,
     reason = "each benchmark uses some of the shared helpers"
@@ -91,7 +93,7 @@ impl Device {
         ))
         .unwrap();
         block_on(library.sync(&rmapi::library::SyncOptions::default())).unwrap();
-        Device {
+        Self {
             account,
             held,
             saved: state.saved_now(),

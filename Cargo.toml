@@ -3,6 +3,10 @@ resolver = "3"
 members = ["rust"]
 exclude = ["fuzz"]
 
+# rust-objcopy crashes stripping a bench binary on macOS, and nothing here ships
+[profile.bench]
+strip = "none"
+
 # js/rust and kotlin/ffi, workspaces of their own, keep copies that .github/lints-agree.py
 # checks against these
 [workspace.lints.rust]

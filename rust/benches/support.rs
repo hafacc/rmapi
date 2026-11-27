@@ -21,7 +21,7 @@ pub fn points() -> Vec<u8> {
     for step in 0..100u16 {
         let along = f32::from(step);
         out.extend_from_slice(&(100.0 + along).to_le_bytes());
-        out.extend_from_slice(&(200.0 + (along / 10.0).sin() * 20.0).to_le_bytes());
+        out.extend_from_slice(&(along / 10.0).sin().mul_add(20.0, 200.0).to_le_bytes());
         out.extend_from_slice(&40u16.to_le_bytes());
         out.extend_from_slice(&16u16.to_le_bytes());
         out.extend_from_slice(&[128, 204]);
@@ -34,7 +34,7 @@ pub fn points() -> Vec<u8> {
 /// # Panics
 /// If `points` is not whole packed points.
 #[must_use]
-pub fn stroke(points: &[u8]) -> EncodedStroke<'_> {
+pub const fn stroke(points: &[u8]) -> EncodedStroke<'_> {
     let mut stroke = EncodedStroke::new(
         Pen::Fineliner2,
         Color::Black,
@@ -63,13 +63,13 @@ impl Rng {
 /// `megabytes` of bytes that do not compress
 #[must_use]
 pub fn body(megabytes: usize) -> Vec<u8> {
-    let mut state = 0x9e37_79b9_u32;
-    (0..megabytes * 1024 * 1024)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state.to_le_bytes()[0]
-        })
-        .collect()
+    let mut state = 0x9e37_79b9u32;
+    std::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state.to_le_bytes()[0]
+    })
+    .take(megabytes * 1024 * 1024)
+    .collect()
 }
