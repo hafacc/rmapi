@@ -17,7 +17,7 @@ fn break_content(cloud: &FakeCloud, label: &str) {
 
 #[tokio::test]
 async fn an_edited_document_that_turns_unreadable_is_neither_restored_nor_dropped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -53,7 +53,7 @@ async fn an_edited_document_that_turns_unreadable_is_neither_restored_nor_droppe
 
 #[tokio::test]
 async fn a_content_read_cut_short_fails_the_sync_and_restores_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -87,7 +87,7 @@ async fn a_content_read_cut_short_fails_the_sync_and_restores_nothing() {
 
 #[tokio::test]
 async fn a_purge_of_a_document_that_turns_unreadable_stays_queued() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -110,7 +110,7 @@ async fn a_purge_of_a_document_that_turns_unreadable_stays_queued() {
 
 #[tokio::test]
 async fn an_unedited_document_that_turns_unreadable_stays_as_last_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -139,7 +139,7 @@ async fn assert_skipped(cloud: &FakeCloud, broken: &str) {
 
 #[tokio::test]
 async fn a_metadata_that_does_not_parse_skips_its_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let odd = id("odd");
     let metadata = Metadata::new_item_at("a book", Parent::Root, ItemKind::Document, 1_000);
     let mut metadata: serde_json::Value = serde_json::from_slice(&metadata.to_bytes()).unwrap();
@@ -157,7 +157,7 @@ async fn a_metadata_that_does_not_parse_skips_its_item() {
 
 #[tokio::test]
 async fn a_metadata_the_account_lost_skips_its_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let lost = id("lost");
     cloud.insert_document(lost.text().as_str(), "a book", b"pdf");
     let metadata = cloud
@@ -169,7 +169,7 @@ async fn a_metadata_the_account_lost_skips_its_item() {
 
 #[tokio::test]
 async fn an_item_index_the_account_lost_skips_its_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let index = cloud.insert_document(id("lost").text().as_str(), "a book", b"pdf");
     cloud.drop_blob(index);
     assert_skipped(&cloud, "lost").await;
@@ -177,10 +177,10 @@ async fn an_item_index_the_account_lost_skips_its_item() {
 
 #[tokio::test]
 async fn a_purge_goes_while_another_item_has_no_metadata() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "fine", Parent::Root);
     cloud.insert_document(id("broken").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("broken").text().as_str(), ".metadata");
+    cloud.remove_file_ending(id("broken").text().as_str(), ".metadata");
     let library = library(&cloud);
     synced(&library).await;
 
@@ -196,7 +196,7 @@ async fn a_purge_goes_while_another_item_has_no_metadata() {
 
 #[tokio::test]
 async fn a_purge_reads_no_metadata_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     for label in ["one", "two", "three", "four"] {
         cloud.insert_document(id(label).text().as_str(), label, b"pdf");
     }
@@ -216,7 +216,7 @@ async fn a_purge_reads_no_metadata_again() {
 
 #[tokio::test]
 async fn sync_until_sent_reports_an_edit_of_an_unreadable_item_as_withheld() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     cloud.insert_document(id("other").text().as_str(), "another", b"pdf");
     let library = library(&cloud);
@@ -246,7 +246,7 @@ async fn sync_until_sent_reports_an_edit_of_an_unreadable_item_as_withheld() {
 
 #[tokio::test]
 async fn sync_until_sent_sends_everything_beside_an_unreadable_item_with_no_edits() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     cloud.insert_document(id("other").text().as_str(), "another", b"pdf");
     let library = library(&cloud);

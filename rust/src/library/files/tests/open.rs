@@ -160,7 +160,7 @@ impl<'library> Writer<'library> {
 
 #[tokio::test]
 async fn an_edit_shows_on_the_copy_at_once_and_lands_once_closed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -233,7 +233,7 @@ async fn an_edit_shows_on_the_copy_at_once_and_lands_once_closed() {
 
 #[tokio::test]
 async fn text_is_typed_and_erased_on_the_copy() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -282,7 +282,7 @@ async fn text_is_typed_and_erased_on_the_copy() {
 
 #[tokio::test]
 async fn every_edit_through_a_layer_or_the_text_is_logged_and_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -366,7 +366,7 @@ async fn every_edit_through_a_layer_or_the_text_is_logged_and_sent() {
 
 #[tokio::test]
 async fn an_edit_the_page_refuses_changes_and_logs_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -419,7 +419,7 @@ async fn an_edit_the_page_refuses_changes_and_logs_nothing() {
 
 #[tokio::test]
 async fn flushing_logs_the_edits_so_far_and_finishing_logs_the_rest() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -453,7 +453,7 @@ async fn flushing_logs_the_edits_so_far_and_finishing_logs_the_rest() {
 
 #[tokio::test]
 async fn a_sync_while_the_page_is_open_leaves_the_copy_and_close_merges_both() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -518,7 +518,7 @@ async fn a_sync_while_the_page_is_open_leaves_the_copy_and_close_merges_both() {
 
 #[tokio::test]
 async fn a_copy_left_open_and_reloaded_as_another_install_keeps_the_install_that_drew() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -570,7 +570,7 @@ async fn a_copy_left_open_and_reloaded_as_another_install_keeps_the_install_that
 
 #[tokio::test]
 async fn a_restart_closes_a_copy_left_open() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -677,7 +677,7 @@ async fn a_restart_closes_a_copy_left_open() {
 
 #[tokio::test]
 async fn syncing_until_sent_sends_a_page_whose_handle_was_dropped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
@@ -704,7 +704,7 @@ async fn syncing_until_sent_sends_a_page_whose_handle_was_dropped() {
 
 #[tokio::test]
 async fn syncing_until_sent_reports_a_dropped_page_whose_close_is_not_saved() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
@@ -737,7 +737,7 @@ async fn syncing_until_sent_reports_a_dropped_page_whose_close_is_not_saved() {
 
 #[tokio::test]
 async fn a_page_open_in_the_library_or_held_by_its_client_is_refused_by_the_other() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p1", Some(seed))]);
     let library = library(&cloud);
@@ -776,7 +776,7 @@ async fn a_page_open_in_the_library_or_held_by_its_client_is_refused_by_the_othe
 
 #[tokio::test]
 async fn a_second_writer_is_refused_while_a_reader_goes_on() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(
@@ -869,7 +869,7 @@ async fn a_second_writer_is_refused_while_a_reader_goes_on() {
 
 #[tokio::test]
 async fn a_copy_drawn_on_when_its_document_went_puts_it_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -901,7 +901,7 @@ async fn a_copy_drawn_on_when_its_document_went_puts_it_back() {
 
 #[tokio::test]
 async fn a_copy_first_drawn_on_after_its_document_went_puts_it_back_on_close() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -938,7 +938,7 @@ async fn a_copy_first_drawn_on_after_its_document_went_puts_it_back_on_close() {
 
 #[tokio::test]
 async fn drawing_on_a_closed_page_of_a_deleted_document_puts_it_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -966,7 +966,7 @@ async fn drawing_on_a_closed_page_of_a_deleted_document_puts_it_back() {
 
 #[tokio::test]
 async fn a_copy_of_a_document_that_cannot_come_back_is_kept() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1008,7 +1008,7 @@ async fn a_copy_of_a_document_that_cannot_come_back_is_kept() {
 
 #[tokio::test]
 async fn a_dropped_copy_is_kept_when_the_content_edits_cannot_be_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1076,7 +1076,7 @@ async fn a_dropped_copy_is_kept_when_the_content_edits_cannot_be_read() {
 
 #[tokio::test]
 async fn a_copy_that_does_not_merge_is_kept() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1125,7 +1125,7 @@ async fn a_copy_that_does_not_merge_is_kept() {
 
 #[tokio::test]
 async fn a_copy_closed_over_an_unreadable_account_page_is_kept_as_the_accounts() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1156,7 +1156,7 @@ async fn a_copy_closed_over_an_unreadable_account_page_is_kept_as_the_accounts()
 
 #[tokio::test]
 async fn strokes_drawn_in_one_call_go_in_order_and_stop_at_one_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1241,7 +1241,7 @@ fn step(replicas: usize) -> impl Strategy<Value = Step> {
 }
 
 async fn converges(history: Vec<Step>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1346,7 +1346,7 @@ proptest! {
 
 #[tokio::test]
 async fn pruning_keeps_a_copy_whose_handle_was_dropped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -1372,7 +1372,7 @@ async fn pruning_keeps_a_copy_whose_handle_was_dropped() {
 
 #[tokio::test]
 async fn pruning_keeps_what_the_saved_log_still_builds_on() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
@@ -1432,7 +1432,7 @@ async fn pruning_keeps_what_the_saved_log_still_builds_on() {
 
 #[tokio::test]
 async fn pruning_keeps_the_files_of_a_deleted_document_a_writer_holds() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(
@@ -1477,7 +1477,7 @@ async fn trashed_with_a_writer(cloud: &FakeCloud) -> (Library<TestEnv>, ItemId) 
 
 #[tokio::test]
 async fn a_document_purged_here_and_elsewhere_stays_gone_when_its_writer_closes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let (library, doc) = trashed_with_a_writer(&cloud).await;
     let layer = layer(&seed());
     let mut page = library
@@ -1507,7 +1507,7 @@ async fn a_document_purged_here_and_elsewhere_stays_gone_when_its_writer_closes(
 
 #[tokio::test]
 async fn a_purge_that_lands_drops_the_copy_its_writer_holds() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let (library, doc) = trashed_with_a_writer(&cloud).await;
     let layer = layer(&seed());
     compacted_now(&library);
@@ -1544,7 +1544,7 @@ async fn a_purge_that_lands_drops_the_copy_its_writer_holds() {
 
 #[tokio::test]
 async fn installs_drawing_on_one_blank_page_apart_make_one_layer() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let page = PageId::named("p0");
     let replicas = [replica(&cloud, 0), replica(&cloud, 1), replica(&cloud, 2)];
@@ -1645,7 +1645,7 @@ async fn library_draws(
 
 #[tokio::test]
 async fn a_page_the_client_wrote_and_the_library_then_drew_on_keeps_both_strokes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
@@ -1666,7 +1666,7 @@ async fn a_page_the_client_wrote_and_the_library_then_drew_on_keeps_both_strokes
 
 #[tokio::test]
 async fn a_page_the_library_drew_on_and_the_client_then_wrote_keeps_both_strokes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
@@ -1689,7 +1689,7 @@ async fn a_page_the_library_drew_on_and_the_client_then_wrote_keeps_both_strokes
 
 #[tokio::test]
 async fn a_library_edits_under_an_id_apart_from_its_client_and_saves_no_id() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = started(&cloud, 7, "notes", &SavedState::default());
     let install = library.install();
     assert_ne!(library.client().raw().install(), install);
@@ -1712,7 +1712,7 @@ async fn a_library_edits_under_an_id_apart_from_its_client_and_saves_no_id() {
 
 #[tokio::test]
 async fn two_libraries_on_one_device_token_with_two_names_draw_on_one_page_without_colliding() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let page = PageId::named("p0");
     // both hold the session of one device token

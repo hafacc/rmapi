@@ -15,7 +15,7 @@ fn capped(cloud: &FakeCloud, max_batch: usize) -> Client<TestEnv> {
 
 #[tokio::test]
 async fn blobs_sent_together_go_no_more_in_a_call_than_the_platform_says_it_takes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = capped(&cloud, 100);
     let texts: Vec<String> = (0..250).map(|index| format!("blob {index}")).collect();
     let staged: Vec<_> = texts
@@ -24,9 +24,11 @@ async fn blobs_sent_together_go_no_more_in_a_call_than_the_platform_says_it_take
         .collect();
 
     let before = cloud.traffic();
+    let batches_before = cloud.calls().batches.len();
     api.raw().upload_many(staged).await.unwrap();
     let after = cloud.traffic();
-    assert_eq!(after.batches[before.batches.len()..], [100, 100, 50]);
+    let batches_after = cloud.calls().batches.len();
+    assert_eq!(cloud.calls().batches[batches_before..], [100, 100, 50]);
     assert_eq!(after.blob_writes - before.blob_writes, 250);
 
     let held: Vec<_> = texts
@@ -37,13 +39,13 @@ async fn blobs_sent_together_go_no_more_in_a_call_than_the_platform_says_it_take
         .collect();
     let lost = api.raw().missing(&held).await.unwrap();
     assert!(lost.is_empty(), "every blob is held");
-    let asked = cloud.traffic().batches[after.batches.len()..].to_vec();
+    let asked = cloud.calls().batches[batches_after..].to_vec();
     assert_eq!(asked, [100, 100, 50], "and asking after them is capped too");
 }
 
 #[tokio::test]
 async fn a_cap_of_one_sends_each_request_alone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = capped(&cloud, 1);
     let staged: Vec<_> = (0..7)
         .map(|index| {
@@ -51,14 +53,14 @@ async fn a_cap_of_one_sends_each_request_alone() {
                 .stage_text(id("doc"), pdf_name(), format!("blob {index}"))
         })
         .collect();
-    let before = cloud.traffic().batches.len();
+    let before = cloud.calls().batches.len();
     api.raw().upload_many(staged).await.unwrap();
-    assert_eq!(cloud.traffic().batches[before..], [1; 7]);
+    assert_eq!(cloud.calls().batches[before..], [1; 7]);
 }
 
 #[tokio::test]
 async fn files_with_the_same_bytes_are_sent_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = capped(&cloud, 100);
     let staged: Vec<_> =
         std::iter::repeat_with(|| api.raw().stage_text(id("doc"), pdf_name(), "the same page"))

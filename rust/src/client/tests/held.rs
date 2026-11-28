@@ -22,7 +22,7 @@ fn tags(content: &crate::files::FolderContent) -> Vec<String> {
 
 #[tokio::test]
 async fn a_push_that_fails_on_a_newer_copy_leaves_the_file_and_its_reference() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -41,7 +41,7 @@ async fn a_push_that_fails_on_a_newer_copy_leaves_the_file_and_its_reference() {
 
 #[tokio::test]
 async fn an_unedited_definition_moves_on_with_the_rename_a_batch_wrote() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let mut definition = api.template(template).await.unwrap();
@@ -68,7 +68,7 @@ async fn an_unedited_definition_moves_on_with_the_rename_a_batch_wrote() {
 
 #[tokio::test]
 async fn a_push_after_another_client_wrote_sends_each_file_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
@@ -90,7 +90,7 @@ async fn a_push_after_another_client_wrote_sends_each_file_once() {
 
 #[tokio::test]
 async fn a_cache_dump_gives_back_the_bytes_uploaded() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let staged = api.raw().stage_text(
@@ -109,7 +109,7 @@ async fn a_cache_dump_gives_back_the_bytes_uploaded() {
 
 #[tokio::test]
 async fn a_push_that_merges_keeps_the_edits_made_on_both_sides() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
@@ -130,7 +130,7 @@ async fn a_push_that_merges_keeps_the_edits_made_on_both_sides() {
 
 #[tokio::test]
 async fn a_push_with_no_merges_left_fails_and_leaves_the_file_as_it_was() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let options = ClientOptions {
         max_generation_retries: 0,
         ..options()
@@ -151,7 +151,7 @@ async fn a_push_with_no_merges_left_fails_and_leaves_the_file_as_it_was() {
 
 #[tokio::test]
 async fn a_pull_merges_the_account_s_copy_and_moves_the_reference_on() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -170,7 +170,7 @@ async fn a_pull_merges_the_account_s_copy_and_moves_the_reference_on() {
 
 #[tokio::test]
 async fn a_template_s_definition_pushes_its_edits_merged_onto_a_rename() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let mut definition = api.template(template).await.unwrap();
@@ -185,7 +185,7 @@ async fn a_template_s_definition_pushes_its_edits_merged_onto_a_rename() {
 
 #[tokio::test]
 async fn a_file_given_back_puts_through_the_client() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let (item, mut content) = api.content(folder).await.unwrap().into_inner();
@@ -199,7 +199,7 @@ async fn a_file_given_back_puts_through_the_client() {
 
 #[tokio::test]
 async fn a_file_read_through_an_arc_holds_it_and_pushes_from_another_task() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = Arc::new(client(&cloud));
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut content: ClientContent<Arc<Client<TestEnv>>, crate::kind::Folder> =
@@ -213,7 +213,7 @@ async fn a_file_read_through_an_arc_holds_it_and_pushes_from_another_task() {
 
 #[tokio::test]
 async fn a_new_page_and_the_content_that_adds_it_land_in_one_root_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
     let mut content = api.content(document).await.unwrap();
@@ -245,7 +245,7 @@ async fn a_new_page_and_the_content_that_adds_it_land_in_one_root_write() {
 
 #[tokio::test]
 async fn a_push_of_many_that_meets_one_newer_copy_writes_none() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let shelf = api.create_folder("shelf", Destination::Root).await.unwrap();
@@ -282,7 +282,7 @@ async fn a_push_of_many_that_meets_one_newer_copy_writes_none() {
 
 #[tokio::test]
 async fn a_merging_push_that_fails_after_a_merge_leaves_every_file_as_it_was() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let (document, _) = document_with_a_page(&api).await;
@@ -315,7 +315,7 @@ async fn a_merging_push_that_fails_after_a_merge_leaves_every_file_as_it_was() {
 
 #[tokio::test]
 async fn a_pull_of_many_reads_the_root_once_and_merges_each() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let shelf = api.create_folder("shelf", Destination::Root).await.unwrap();
     let box_ = api.create_folder("box", Destination::Root).await.unwrap();
@@ -335,7 +335,7 @@ async fn a_pull_of_many_reads_the_root_once_and_merges_each() {
 
 #[tokio::test]
 async fn a_page_pushed_after_another_client_drew_on_it_keeps_both_sides() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ours = named_client(&cloud, 7, "laptop", "notes");
     let theirs = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&ours).await;
@@ -360,7 +360,7 @@ async fn a_page_pushed_after_another_client_drew_on_it_keeps_both_sides() {
 
 #[tokio::test]
 async fn a_page_data_push_keeps_a_page_set_on_each_client() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let (document, _) = document_with_a_page(&api).await;
@@ -381,7 +381,7 @@ async fn a_page_data_push_keeps_a_page_set_on_each_client() {
 
 #[tokio::test]
 async fn a_batch_refuses_a_second_copy_of_a_file_and_a_file_of_another_client() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
@@ -421,7 +421,7 @@ async fn a_batch_refuses_a_second_copy_of_a_file_and_a_file_of_another_client() 
 async fn highlights_added_on_two_clients_both_stay() {
     use crate::files::{HighlightFragment, HighlightRect};
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let (document, page) = document_with_a_page(&api).await;
@@ -448,7 +448,7 @@ async fn highlights_added_on_two_clients_both_stay() {
 
 #[tokio::test]
 async fn a_batch_takes_the_files_of_an_iterator_beside_others() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     let (_, _, mut first) = api
@@ -483,7 +483,7 @@ async fn a_batch_takes_the_files_of_an_iterator_beside_others() {
 
 #[tokio::test]
 async fn a_push_with_no_edits_writes_nothing_and_succeeds_on_a_newer_copy() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -510,7 +510,7 @@ async fn a_push_with_no_edits_writes_nothing_and_succeeds_on_a_newer_copy() {
 
 #[tokio::test]
 async fn a_pulled_page_with_no_edits_writes_nothing_and_is_not_checked() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ours = named_client(&cloud, 7, "laptop", "notes");
     let theirs = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&ours).await;
@@ -535,7 +535,7 @@ async fn a_pulled_page_with_no_edits_writes_nothing_and_is_not_checked() {
 
 #[tokio::test]
 async fn a_page_merged_by_hand_with_the_account_s_copy_pushes_onto_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ours = named_client(&cloud, 7, "laptop", "notes");
     let theirs = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&ours).await;
@@ -556,7 +556,7 @@ async fn a_page_merged_by_hand_with_the_account_s_copy_pushes_onto_it() {
 
 #[tokio::test]
 async fn a_batch_giving_a_template_two_new_names_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let mut definition = api.template(template).await.unwrap();

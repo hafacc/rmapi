@@ -36,7 +36,7 @@ fn refusal<T, E>(outcome: Result<T, ContentError<E>>) -> Option<ContentEditError
 
 #[tokio::test]
 async fn an_epub_s_page_count_is_set_and_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let book = id("book");
     insert_bodies(
         &cloud,
@@ -71,7 +71,7 @@ async fn an_epub_s_page_count_is_set_and_sent() {
 
 #[tokio::test]
 async fn a_last_opened_page_past_an_epub_s_ids_adds_ids_up_to_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let book = id("book");
     insert_bodies(
         &cloud,
@@ -106,7 +106,7 @@ async fn a_last_opened_page_past_an_epub_s_ids_adds_ids_up_to_it() {
 
 #[tokio::test]
 async fn a_page_count_is_refused_for_a_document_with_a_pdf_or_of_another_kind() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_bodies(
         &cloud,
         &id("rendered"),
@@ -135,7 +135,7 @@ async fn a_page_count_is_refused_for_a_document_with_a_pdf_or_of_another_kind() 
 
 #[tokio::test]
 async fn page_ids_are_set_and_edited_on_the_pages_list_of_a_pdf_and_an_epub() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_bodies(
         &cloud,
         &id("paper"),
@@ -179,7 +179,7 @@ async fn page_ids_are_set_and_edited_on_the_pages_list_of_a_pdf_and_an_epub() {
 
 #[tokio::test]
 async fn a_page_count_sent_over_ids_another_device_wrote_keeps_them() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let book = id("book");
     insert_bodies(
         &cloud,
@@ -214,7 +214,7 @@ async fn a_page_count_sent_over_ids_another_device_wrote_keeps_them() {
 
 #[tokio::test]
 async fn a_documents_bodies_come_epub_first_whatever_the_file_order() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_bodies(
         &cloud,
         &id("rendered"),

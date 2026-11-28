@@ -52,7 +52,7 @@ async fn definition<B: Store<Error = crate::fake::Unreachable>>(
 
 #[tokio::test]
 async fn templates_are_listed_and_handed_out_as_templates() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     cloud.insert_item(id("folder").text().as_str(), "notes", Parent::Root);
     let library = library(&cloud);
@@ -86,7 +86,7 @@ async fn templates_are_listed_and_handed_out_as_templates() {
 
 #[tokio::test]
 async fn a_definition_is_read_offline_once_synced() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -112,9 +112,9 @@ async fn a_definition_is_read_offline_once_synced() {
 
 #[tokio::test]
 async fn a_template_without_a_definition_is_skipped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
-    cloud.remove_file(id("grid").text().as_str(), ".template");
+    cloud.remove_file_ending(id("grid").text().as_str(), ".template");
     let library = library(&cloud);
 
     let outcome = synced(&library).await;
@@ -124,7 +124,7 @@ async fn a_template_without_a_definition_is_skipped() {
 
 #[tokio::test]
 async fn a_template_whose_definition_does_not_read_is_skipped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let name = id("grid").text();
     cloud.put_file(
@@ -142,7 +142,7 @@ async fn a_template_whose_definition_does_not_read_is_skipped() {
 
 #[tokio::test]
 async fn a_definition_is_read_again_only_when_the_account_changes_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -168,7 +168,7 @@ async fn a_definition_is_read_again_only_when_the_account_changes_it() {
 
 #[tokio::test]
 async fn a_definition_edit_is_dated_when_its_setter_ran_not_when_it_was_put() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -202,7 +202,7 @@ async fn a_definition_edit_is_dated_when_its_setter_ran_not_when_it_was_put() {
 
 #[tokio::test]
 async fn a_definition_edit_shows_at_once_and_lands_on_the_next_sync() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -234,7 +234,7 @@ async fn a_definition_edit_shows_at_once_and_lands_on_the_next_sync() {
 
 #[tokio::test]
 async fn definition_edits_merge_with_the_account_s_field_by_field() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -272,7 +272,7 @@ async fn definition_edits_merge_with_the_account_s_field_by_field() {
 
 #[tokio::test]
 async fn a_definition_read_merges_in_a_newer_account_copy() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -299,7 +299,7 @@ async fn a_definition_read_merges_in_a_newer_account_copy() {
 
 #[tokio::test]
 async fn a_template_made_offline_is_sent_with_its_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -346,7 +346,7 @@ async fn a_template_made_offline_is_sent_with_its_definition() {
 
 #[tokio::test]
 async fn a_template_is_renamed_starred_trashed_restored_and_purged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -382,7 +382,7 @@ async fn a_template_is_renamed_starred_trashed_restored_and_purged() {
 
 #[tokio::test]
 async fn a_folder_purged_with_what_is_inside_takes_its_templates() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -394,12 +394,12 @@ async fn a_folder_purged_with_what_is_inside_takes_its_templates() {
     let mut purged = folder.purge_all().unwrap();
     assert!(purged.any(|purged| purged == template.id()));
     synced(&library).await;
-    assert_eq!(cloud.items().len(), 0);
+    assert_eq!(cloud.named_items().len(), 0);
 }
 
 #[tokio::test]
 async fn templates_and_their_edits_survive_a_save_and_load() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let blobs = MemoryStore::new();
     let saved: SavedState;
@@ -454,7 +454,7 @@ async fn templates_and_their_edits_survive_a_save_and_load() {
 
 #[tokio::test]
 async fn a_pruned_store_keeps_each_template_s_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -468,7 +468,7 @@ async fn a_pruned_store_keeps_each_template_s_definition() {
 
 #[tokio::test]
 async fn a_later_definition_edit_here_wins_over_an_earlier_one_there() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -492,7 +492,7 @@ async fn a_later_definition_edit_here_wins_over_an_earlier_one_there() {
 
 #[tokio::test]
 async fn a_template_deleted_elsewhere_with_edits_here_is_put_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -515,7 +515,7 @@ async fn a_template_deleted_elsewhere_with_edits_here_is_put_back() {
 
 #[tokio::test]
 async fn a_definition_reads_and_edits_with_the_account_out_of_reach() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -538,7 +538,7 @@ async fn a_definition_reads_and_edits_with_the_account_out_of_reach() {
 
 #[tokio::test]
 async fn definition_edits_wait_while_the_account_s_copy_does_not_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -565,7 +565,7 @@ async fn definition_edits_wait_while_the_account_s_copy_does_not_read() {
 
 #[tokio::test]
 async fn definition_edits_on_a_copy_that_does_not_read_are_kept_as_a_conflict() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -605,7 +605,7 @@ async fn definition_edits_on_a_copy_that_does_not_read_are_kept_as_a_conflict() 
 
 #[tokio::test]
 async fn a_rename_sent_while_definition_edits_are_held_back_names_the_account_s_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -659,7 +659,7 @@ fn overwritten(outcome: &SyncOutcome) -> Vec<&str> {
 
 #[tokio::test]
 async fn a_put_keeps_a_later_account_edit_a_sync_brought_in() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -692,7 +692,7 @@ async fn a_put_keeps_a_later_account_edit_a_sync_brought_in() {
 #[tokio::test]
 async fn fields_a_put_found_overwritten_are_reported_after_a_restart() {
     for compacted in [false, true] {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         insert_template(&cloud, "grid");
         let blobs = MemoryStore::new();
         let options = LibraryOptions::default();
@@ -743,7 +743,7 @@ async fn fields_a_put_found_overwritten_are_reported_after_a_restart() {
 
 #[tokio::test]
 async fn a_put_of_an_edit_made_after_the_account_s_wins() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -768,7 +768,7 @@ async fn a_put_of_an_edit_made_after_the_account_s_wins() {
 
 #[tokio::test]
 async fn a_definition_s_clock_ahead_does_not_date_the_library_s_edits() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -800,7 +800,7 @@ async fn a_definition_s_clock_ahead_does_not_date_the_library_s_edits() {
 
 #[tokio::test]
 async fn a_definition_s_clock_ahead_does_not_win_over_a_later_account_edit() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -833,7 +833,7 @@ async fn a_definition_s_clock_ahead_does_not_win_over_a_later_account_edit() {
 
 #[tokio::test]
 async fn a_put_breaks_a_tie_in_time_as_a_sync_does() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -858,7 +858,7 @@ async fn a_put_breaks_a_tie_in_time_as_a_sync_does() {
 
 #[tokio::test]
 async fn renaming_a_template_names_its_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -882,7 +882,7 @@ async fn renaming_a_template_names_its_definition() {
 
 #[tokio::test]
 async fn a_definition_put_with_a_new_name_renames_the_template() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -903,7 +903,7 @@ async fn a_definition_put_with_a_new_name_renames_the_template() {
 
 #[tokio::test]
 async fn a_rename_elsewhere_names_the_definition_here() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -932,7 +932,7 @@ async fn a_rename_elsewhere_names_the_definition_here() {
 
 #[tokio::test]
 async fn a_rename_here_and_a_later_one_there_settle_on_the_later() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;
@@ -960,7 +960,7 @@ async fn a_rename_here_and_a_later_one_there_settle_on_the_later() {
 
 #[tokio::test]
 async fn a_changed_template_s_content_stub_is_not_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_template(&cloud, "grid");
     let library = library(&cloud);
     synced(&library).await;

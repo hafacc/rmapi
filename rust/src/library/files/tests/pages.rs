@@ -113,7 +113,7 @@ pub(super) fn tablet_draws(
 
 #[tokio::test]
 async fn a_stroke_drawn_offline_lands_in_the_account_and_parses() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -155,7 +155,7 @@ async fn a_stroke_drawn_offline_lands_in_the_account_and_parses() {
 
 #[tokio::test]
 async fn with_mirroring_off_a_page_is_fetched_when_first_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let blobs = MemoryStore::new();
@@ -197,7 +197,7 @@ async fn with_mirroring_off_a_page_is_fetched_when_first_read() {
 
 #[tokio::test]
 async fn a_page_nothing_was_drawn_on_starts_empty() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -243,7 +243,7 @@ async fn a_page_nothing_was_drawn_on_starts_empty() {
 
 #[tokio::test]
 async fn a_page_the_document_does_not_list_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -284,7 +284,7 @@ async fn a_page_the_document_does_not_list_is_refused() {
 
 #[tokio::test]
 async fn page_order_shows_pages_added_and_deleted_here() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -304,7 +304,7 @@ async fn page_order_shows_pages_added_and_deleted_here() {
 
 #[tokio::test]
 async fn strokes_drawn_apart_on_the_tablet_and_here_both_survive() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -333,7 +333,7 @@ async fn strokes_drawn_apart_on_the_tablet_and_here_both_survive() {
 
 #[tokio::test]
 async fn an_edit_after_the_tablet_moved_sees_its_strokes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -360,7 +360,7 @@ async fn an_edit_after_the_tablet_moved_sees_its_strokes() {
 
 #[tokio::test]
 async fn a_lost_race_is_recomputed_rather_than_resent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -405,7 +405,7 @@ pub(super) fn tablet_writes_an_unknown_block(cloud: &FakeCloud, doc: &ItemId, pa
 
 #[tokio::test]
 async fn a_page_the_account_holds_unreadable_is_kept_as_the_accounts() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -431,7 +431,7 @@ async fn a_page_the_account_holds_unreadable_is_kept_as_the_accounts() {
 
 #[tokio::test]
 async fn a_page_that_does_not_merge_is_kept_and_reported_not_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let library = library(&cloud);
@@ -493,7 +493,7 @@ async fn a_page_that_does_not_merge_is_kept_and_reported_not_sent() {
 #[tokio::test]
 async fn a_page_whose_merge_orders_items_both_ways_is_kept_and_reported() {
     let (first, replaced) = crate::files::page::tests::merge::contradicting_pages();
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let page = PageId::named("p0");
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(first.clone()))]);
     let library = library(&cloud);
@@ -524,7 +524,7 @@ async fn a_page_whose_merge_orders_items_both_ways_is_kept_and_reported() {
 
 #[tokio::test]
 async fn a_restart_after_a_sync_never_lets_a_stroke_reuse_a_sent_id() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let blobs = MemoryStore::new();
@@ -580,7 +580,7 @@ async fn a_restart_after_a_sync_never_lets_a_stroke_reuse_a_sent_id() {
 
 #[tokio::test]
 async fn a_page_read_while_the_account_copy_is_newer_shows_the_same_merge_each_time() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let saved_state = SavedState::default();
@@ -617,7 +617,7 @@ async fn a_page_read_while_the_account_copy_is_newer_shows_the_same_merge_each_t
 
 #[tokio::test]
 async fn a_document_edit_that_cannot_be_saved_is_not_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let saved_state = SavedState::default();
@@ -660,7 +660,7 @@ async fn a_document_edit_that_cannot_be_saved_is_not_sent() {
 
 #[tokio::test]
 async fn edits_taken_from_the_log_replay_after_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
     let blobs = MemoryStore::new();
@@ -724,7 +724,7 @@ async fn edits_taken_from_the_log_replay_after_a_restart() {
 
 #[tokio::test]
 async fn layers_are_added_renamed_and_hidden() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
     let library = library(&cloud);
@@ -753,7 +753,7 @@ async fn layers_are_added_renamed_and_hidden() {
 #[tokio::test]
 async fn installs_that_took_one_slot_apart_lose_nothing() {
     for first in [0, 1] {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let seed = seed();
         let layer = layer(&seed);
         let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -875,7 +875,7 @@ fn starts_by_id(page: &BlocksPage) -> std::collections::BTreeMap<CrdtId, u32> {
 
 #[tokio::test]
 async fn an_install_that_took_a_slot_the_account_gave_away_moves() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -950,7 +950,7 @@ fn start(line: &Stroke) -> u32 {
 }
 
 async fn converges(replica_count: usize, history: Vec<Step>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -1067,7 +1067,7 @@ proptest! {
 
 #[tokio::test]
 async fn a_sweep_during_an_edit_keeps_the_copy_the_edit_builds_on() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let stored = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let library = reopen(
@@ -1105,7 +1105,7 @@ async fn a_sweep_during_an_edit_keeps_the_copy_the_edit_builds_on() {
 async fn a_page_closed_while_the_tablet_drew_still_merges_with_its_next_stroke() {
     use crate::files::page::{Color, DeviceModel, EncodedStroke, Pen, PointBytes};
     let (seed, _) = crate::files::page::tests::quirky_tablet_page();
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed))]);
     let library = library(&cloud);
     synced(&library).await;

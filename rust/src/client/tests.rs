@@ -39,7 +39,7 @@ fn assert_sound(cloud: &FakeCloud) {
 
 #[test]
 fn a_session_of_another_device_is_refused() {
-    let api = client(&FakeCloud::new());
+    let api = client(&FakeCloud::default());
     assert_eq!(api.device_id().as_str(), "a-device");
     // a jwt whose payload is {"device-id":"5bd526e8-a264-4e7b-ac82-78fbd72960b8"}
     let other = SessionToken::parse(
@@ -76,7 +76,7 @@ async fn fetched_session(api: &Client<TestEnv>) -> crate::error::Result<SessionT
 
 #[tokio::test]
 async fn a_session_of_another_device_keeps_the_session_it_had() {
-    let api = client(&FakeCloud::new());
+    let api = client(&FakeCloud::default());
     // a jwt whose payload is {"device-id":"phone"}
     api.platform()
         .cloud()
@@ -93,7 +93,7 @@ async fn a_session_of_another_device_keeps_the_session_it_had() {
 
 #[tokio::test]
 async fn a_fetched_session_is_used_from_then_on() {
-    let api = client(&FakeCloud::new());
+    let api = client(&FakeCloud::default());
     assert_eq!(
         &*api.raw().bearer(),
         format!("Bearer {}", crate::fake::GIVEN_SESSION)
@@ -108,7 +108,7 @@ async fn a_fetched_session_is_used_from_then_on() {
 
 #[tokio::test]
 async fn lists_an_empty_account() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     assert_eq!(
         client(&cloud)
             .list_refs()
@@ -121,7 +121,7 @@ async fn lists_an_empty_account() {
 
 #[tokio::test]
 async fn puts_a_folder_and_finds_it_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("notes", Destination::Root).await.unwrap();
     assert_sound(&cloud);
@@ -137,7 +137,7 @@ async fn puts_a_folder_and_finds_it_again() {
 
 #[tokio::test]
 async fn puts_a_document_with_its_body() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -186,7 +186,7 @@ async fn puts_a_document_with_its_body() {
 
 #[tokio::test]
 async fn renames_moves_and_stars() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let document = api
@@ -222,7 +222,7 @@ async fn renames_moves_and_stars() {
 
 #[tokio::test]
 async fn an_item_can_be_created_straight_into_the_trash() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api
         .create_folder("binned", Destination::Trash)
@@ -256,7 +256,7 @@ async fn an_item_can_be_created_straight_into_the_trash() {
 
 #[tokio::test]
 async fn trashing_is_a_move() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -286,7 +286,7 @@ async fn trashing_is_a_move() {
 
 #[tokio::test]
 async fn restoring_into_a_folder_checks_the_folder() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let shelf = api.create_folder("shelf", Destination::Root).await.unwrap();
     let crate_folder = api.create_folder("crate", Destination::Root).await.unwrap();
@@ -328,7 +328,7 @@ async fn restoring_into_a_folder_checks_the_folder() {
 
 #[tokio::test]
 async fn a_ref_another_client_wrote_is_found() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = crate::fake::from_session(
         TestEnv::seeded(cloud.clone(), 1_000),
@@ -371,7 +371,7 @@ async fn a_ref_another_client_wrote_is_found() {
 
 #[tokio::test]
 async fn an_edit_checks_what_is_above_the_item_as_the_account_has_it_now() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = crate::fake::from_session(
         TestEnv::seeded(cloud.clone(), 1_000),
@@ -406,7 +406,7 @@ async fn an_edit_checks_what_is_above_the_item_as_the_account_has_it_now() {
 
 #[tokio::test]
 async fn purge_trash_purges_an_item_another_client_trashed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = crate::fake::from_session(
         TestEnv::seeded(cloud.clone(), 1_000),
@@ -450,7 +450,7 @@ async fn folder_under_a_document(
 
 #[tokio::test]
 async fn an_item_stored_under_a_trashed_document_is_not_in_the_trash() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (book, inner) = folder_under_a_document(&api, &cloud, "book", Destination::Root).await;
     let trashed = api.trash(book).await.unwrap();
@@ -468,7 +468,7 @@ async fn an_item_stored_under_a_trashed_document_is_not_in_the_trash() {
 
 #[tokio::test]
 async fn a_folder_stored_under_a_document_is_not_inside_the_document_s_folder() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let outer = api.create_folder("outer", Destination::Root).await.unwrap();
     let (_, inner) = folder_under_a_document(&api, &cloud, "book", outer.into()).await;
@@ -530,10 +530,10 @@ async fn document_with_a_page(api: &Client<TestEnv>) -> (ItemRef<Document>, Page
 
 #[tokio::test]
 async fn a_template_without_a_template_file_has_no_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
-    cloud.remove_file(id("grid").text().as_str(), ".template");
+    cloud.remove_file_ending(id("grid").text().as_str(), ".template");
     let template: ItemRef<Template> = ItemRef::assume_of(listed_ref(&api, template).await);
     let missing = api.template(template).await.unwrap_err();
     assert!(
@@ -581,7 +581,7 @@ fn insert_template(cloud: &FakeCloud, name: &str) -> ItemRef<Template> {
 
 #[tokio::test]
 async fn a_template_s_definition_is_put_to_its_template_file_alone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let stub = cloud.file(
@@ -620,7 +620,7 @@ async fn a_template_s_definition_is_put_to_its_template_file_alone() {
 
 #[tokio::test]
 async fn a_definition_put_without_a_name_edit_keeps_a_rename_made_since_it_was_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let mut definition = api.template(template).await.unwrap();
@@ -644,7 +644,7 @@ async fn a_definition_put_without_a_name_edit_keeps_a_rename_made_since_it_was_r
 
 #[tokio::test]
 async fn renaming_a_template_names_its_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
 
@@ -659,7 +659,7 @@ async fn renaming_a_template_names_its_definition() {
 
 #[tokio::test]
 async fn a_template_s_definition_reads_with_the_item_s_name() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     // as the tablet renames: the `.metadata` alone
@@ -687,7 +687,7 @@ async fn a_template_s_definition_reads_with_the_item_s_name() {
 
 #[tokio::test]
 async fn a_template_is_created_from_its_definition() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api
         .create_folder("papers", Destination::Root)
@@ -721,7 +721,7 @@ async fn a_template_is_created_from_its_definition() {
 
 #[tokio::test]
 async fn a_template_s_content_is_the_stub_and_keeps_its_keys() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
 
@@ -740,7 +740,7 @@ async fn a_template_s_content_is_the_stub_and_keeps_its_keys() {
 
 #[tokio::test]
 async fn a_template_put_over_a_newer_definition_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let template = insert_template(&cloud, "grid");
     let mut stale = api.template(template).await.unwrap();
@@ -760,7 +760,7 @@ async fn a_template_put_over_a_newer_definition_is_refused() {
 
 #[tokio::test]
 async fn page_data_round_trips_one_name_per_page() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
     // a fresh document's is one page with no template
@@ -795,7 +795,7 @@ async fn page_data_round_trips_one_name_per_page() {
 
 #[tokio::test]
 async fn a_page_file_made_new_is_put_onto_a_document_that_lacks_that_file() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     let fragment =
@@ -833,7 +833,7 @@ async fn a_page_file_made_new_is_put_onto_a_document_that_lacks_that_file() {
         api.put_page_data(document, &mut data).await,
         Err(ItemError::HashChanged { current }) if current == document
     ));
-    cloud.remove_file(document.id().text().as_str(), ".pagedata");
+    cloud.remove_file_ending(document.id().text().as_str(), ".pagedata");
     let document = ItemRef::assume_of(listed_ref(&api, document).await);
     let document = api.put_page_data(document, &mut data).await.unwrap();
     assert_eq!(
@@ -849,7 +849,7 @@ async fn a_page_file_made_new_is_put_onto_a_document_that_lacks_that_file() {
 
 #[tokio::test]
 async fn page_metadata_is_written_beside_the_page_and_read_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     assert_eq!(
@@ -894,7 +894,7 @@ async fn page_metadata_is_written_beside_the_page_and_read_back() {
 
 #[tokio::test]
 async fn highlights_keep_what_this_crate_does_not_model() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     assert!(api.all_highlights(document).await.unwrap().is_empty());
@@ -944,7 +944,7 @@ async fn highlights_keep_what_this_crate_does_not_model() {
 async fn a_page_is_written_and_read_back() {
     use crate::files::page::{DeviceModel, Page};
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     assert!(api.page(document, page).await.unwrap().is_none());
@@ -1004,7 +1004,7 @@ fn named_client(cloud: &FakeCloud, seed: u64, device: &str, name: &str) -> Clien
 
 #[test]
 fn the_install_id_follows_from_the_device_and_the_name() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let first = named_client(&cloud, 7, "tablet", "notes");
     let install = first.raw().install();
     assert_eq!(
@@ -1049,7 +1049,7 @@ async fn a_second_run_editing_the_same_page_adds_no_author() {
             .sum()
     }
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let first = named_client(&cloud, 7, "tablet", "notes");
     let (document, id) = document_with_a_page(&first).await;
     let mut page = first.blank_page(document, id, DeviceModel::Rm110).unwrap();
@@ -1072,7 +1072,7 @@ async fn a_second_run_editing_the_same_page_adds_no_author() {
 
 #[tokio::test]
 async fn an_item_gone_from_the_account_is_not_found() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("gone", Destination::Root).await.unwrap();
     api.purge(folder).await.unwrap();
@@ -1086,7 +1086,7 @@ async fn an_item_gone_from_the_account_is_not_found() {
 
 #[tokio::test]
 async fn a_page_file_that_is_not_a_page_is_refused_and_an_old_page_is_read_only() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     let garbled = api
@@ -1118,7 +1118,7 @@ async fn a_page_file_that_is_not_a_page_is_refused_and_an_old_page_is_read_only(
 
 #[tokio::test]
 async fn a_page_the_document_does_not_list_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
 
@@ -1147,7 +1147,7 @@ async fn a_page_the_document_does_not_list_is_refused() {
 
 #[tokio::test]
 async fn writing_no_pages_writes_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
 
@@ -1169,7 +1169,7 @@ async fn writing_no_pages_writes_nothing() {
 
 #[tokio::test]
 async fn a_page_given_twice_is_refused_and_both_files_keep_their_edits() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
     let mut ink = PageMetadata::new(vec![crate::files::PageLayer::new("ink")]);
@@ -1194,7 +1194,7 @@ async fn a_page_given_twice_is_refused_and_both_files_keep_their_edits() {
 
 #[tokio::test]
 async fn a_sidecar_write_that_loses_its_race_is_re_applied() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, page) = document_with_a_page(&api).await;
 
@@ -1231,7 +1231,7 @@ async fn a_sidecar_write_that_loses_its_race_is_re_applied() {
 
 #[tokio::test]
 async fn purge_drops_an_item_rather_than_moving_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let doomed = api
         .create_document(
@@ -1277,7 +1277,7 @@ async fn purge_drops_an_item_rather_than_moving_it() {
 
 #[tokio::test]
 async fn purge_refuses_a_ref_the_root_does_not_list() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let kept = api
         .create_document(
@@ -1303,7 +1303,7 @@ async fn purge_refuses_a_ref_the_root_does_not_list() {
 
 #[tokio::test]
 async fn purge_trash_removes_a_trashed_folder_and_everything_inside_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let within = api
@@ -1370,7 +1370,7 @@ async fn purge_trash_removes_a_trashed_folder_and_everything_inside_it() {
 
 #[tokio::test]
 async fn purge_leaves_a_folders_contents_and_purge_all_takes_them() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let alone = api.create_folder("alone", Destination::Root).await.unwrap();
     let left = api
@@ -1402,7 +1402,7 @@ async fn purge_leaves_a_folders_contents_and_purge_all_takes_them() {
 
 #[tokio::test]
 async fn purge_all_stops_at_a_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let hash = cloud.insert_item(id("box").text().as_str(), "box", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
@@ -1428,7 +1428,7 @@ async fn purge_all_stops_at_a_document() {
 
 #[tokio::test]
 async fn purge_all_ends_in_a_parent_cycle() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Folder(id("b")));
     let hash = cloud.insert_item(id("b").text().as_str(), "b", Parent::Folder(id("a")));
@@ -1440,12 +1440,12 @@ async fn purge_all_ends_in_a_parent_cycle() {
 
 #[tokio::test]
 async fn purge_trash_leaves_out_an_item_with_no_metadata() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let trashed = api.trash(folder).await.unwrap();
     cloud.insert_document(id("broken").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("broken").text().as_str(), ".metadata");
+    cloud.remove_file_ending(id("broken").text().as_str(), ".metadata");
 
     assert_eq!(api.purge_trash().await.unwrap(), vec![trashed.id()]);
     let left: Vec<ItemId> = api
@@ -1459,7 +1459,7 @@ async fn purge_trash_leaves_out_an_item_with_no_metadata() {
 
 #[tokio::test]
 async fn purge_trash_leaves_the_contents_of_a_folder_that_is_not_in_the_trash() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let within = api
@@ -1499,7 +1499,7 @@ async fn purge_trash_leaves_the_contents_of_a_folder_that_is_not_in_the_trash() 
 
 #[tokio::test]
 async fn purge_trash_leaves_a_parent_cycle_outside_the_trash_alone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Folder(id("b")));
     cloud.insert_item(id("b").text().as_str(), "b", Parent::Folder(id("a")));
@@ -1512,7 +1512,7 @@ async fn purge_trash_leaves_a_parent_cycle_outside_the_trash_alone() {
 
 #[tokio::test]
 async fn purging_trashed_items_takes_exactly_them_in_one_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.insert_item(id("binned").text().as_str(), "binned", Parent::Trash);
     cloud.insert_item(
@@ -1556,7 +1556,7 @@ async fn purging_trashed_items_takes_exactly_them_in_one_write() {
 
 #[tokio::test]
 async fn purge_trash_with_an_empty_trash_writes_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let kept = api
         .create_document(
@@ -1586,7 +1586,7 @@ async fn purge_trash_with_an_empty_trash_writes_nothing() {
 
 #[tokio::test]
 async fn bulk_purge_is_one_root_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let first = api
         .create_document(
@@ -1640,7 +1640,7 @@ async fn bulk_purge_is_one_root_write() {
 
 #[tokio::test]
 async fn bulk_purge_reports_what_changed_or_is_gone_and_removes_nothing_by_id_alone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let present = api
         .create_document(
@@ -1672,7 +1672,7 @@ async fn bulk_purge_reports_what_changed_or_is_gone_and_removes_nothing_by_id_al
 
 #[tokio::test]
 async fn commit_deletes_an_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let doomed = api
         .create_folder("doomed", Destination::Root)
@@ -1704,7 +1704,7 @@ async fn commit_deletes_an_item() {
 
 #[tokio::test]
 async fn commit_deletes_a_folder_the_same_batch_empties() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let within = api
@@ -1746,7 +1746,7 @@ async fn commit_deletes_a_folder_the_same_batch_empties() {
 
 #[tokio::test]
 async fn edits_document_content() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -1807,7 +1807,7 @@ fn notebook_with_a_page(cloud: &FakeCloud) -> (ItemRef<Document>, PageId) {
 #[cfg(feature = "library")]
 #[tokio::test]
 async fn edits_a_documents_pages_and_page_tags_in_one_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, first) = notebook_with_a_page(&cloud);
     let before = cloud.traffic().root_writes;
@@ -1848,7 +1848,7 @@ async fn edits_a_documents_pages_and_page_tags_in_one_write() {
 #[tokio::test]
 async fn a_refused_document_edit_changes_nothing() {
     use crate::files::{ContentEditError, DocumentEditError, PageNotFound};
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, first) = notebook_with_a_page(&cloud);
     let missing = PageId::named("missing");
@@ -1897,7 +1897,7 @@ async fn a_refused_document_edit_changes_nothing() {
 
 #[tokio::test]
 async fn a_folders_tags_are_added_and_removed_by_name() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut content = api.content(folder).await.unwrap();
@@ -1911,7 +1911,7 @@ async fn a_folders_tags_are_added_and_removed_by_name() {
 
 #[tokio::test]
 async fn a_file_put_after_its_item_changed_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -1929,7 +1929,7 @@ async fn a_file_put_after_its_item_changed_is_refused() {
 
 #[tokio::test]
 async fn a_failed_put_keeps_the_file_and_a_put_moves_it_on() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut content = api.content(folder).await.unwrap();
@@ -1961,7 +1961,7 @@ async fn a_failed_put_keeps_the_file_and_a_put_moves_it_on() {
 
 #[tokio::test]
 async fn a_content_put_dates_the_item_and_counts_its_version_up() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let before = api.metadata(folder).await.unwrap();
@@ -1981,7 +1981,7 @@ async fn a_content_put_dates_the_item_and_counts_its_version_up() {
     reason = "the test returns a result so the line it checks can use `?`"
 )]
 async fn a_metadata_is_read_set_and_put_in_one_line() -> Result<(), Box<dyn std::error::Error>> {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let client = client(&cloud);
     let item = client
         .create_folder("shelf", Destination::Root)
@@ -1996,7 +1996,7 @@ async fn a_metadata_is_read_set_and_put_in_one_line() -> Result<(), Box<dyn std:
 
 #[tokio::test]
 async fn a_put_moves_the_file_on_so_its_next_edit_puts_too() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -2017,7 +2017,7 @@ async fn a_put_moves_the_file_on_so_its_next_edit_puts_too() {
 
 #[tokio::test]
 async fn a_metadata_put_goes_through_after_the_item_s_other_files_change() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -2059,7 +2059,7 @@ async fn a_metadata_put_goes_through_after_the_item_s_other_files_change() {
 
 #[tokio::test]
 async fn a_content_made_from_a_seed_adds_pages_and_is_put() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let doc = id("fresh");
     let content = crate::files::DocumentContent::new(
@@ -2134,7 +2134,7 @@ fn serde_saves_a_content_with_its_edits_and_reads_it_back() {
 
 #[tokio::test]
 async fn a_put_with_no_change_makes_no_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let before = cloud.traffic().root_writes;
@@ -2153,7 +2153,7 @@ async fn a_put_with_no_change_makes_no_write() {
 
 #[tokio::test]
 async fn a_folder_without_a_content_takes_a_tag() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let hash = cloud.insert_bare_folder(id("bare").text().as_str(), "bare");
     let api = client(&cloud);
     let folder = ItemRef::<Folder>::assume(id("bare"), hash);
@@ -2178,7 +2178,7 @@ async fn a_folder_without_a_content_takes_a_tag() {
 
 #[tokio::test]
 async fn bulk_move_is_one_root_write_and_reports_what_it_missed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let first = api.create_folder("one", Destination::Root).await.unwrap();
     let second = api.create_folder("two", Destination::Root).await.unwrap();
@@ -2265,7 +2265,7 @@ async fn an_edit_finds_its_item_by_id_as_well_as_hash() {
 
 #[tokio::test]
 async fn a_reference_assembled_from_two_items_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let one = api.create_folder("one", Destination::Root).await.unwrap();
     let two = api.create_folder("two", Destination::Root).await.unwrap();
@@ -2288,7 +2288,7 @@ async fn a_reference_assembled_from_two_items_is_refused() {
 
 #[tokio::test]
 async fn a_lost_race_is_re_applied_against_the_new_root() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api
         .create_folder("shared", Destination::Root)
@@ -2304,7 +2304,7 @@ async fn a_lost_race_is_re_applied_against_the_new_root() {
 
 #[tokio::test]
 async fn a_many_item_edit_that_loses_its_race_is_re_applied_in_full() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api
         .create_folder("folder", Destination::Root)
@@ -2334,7 +2334,7 @@ async fn a_many_item_edit_that_loses_its_race_is_re_applied_in_full() {
     );
     assert_eq!(stale.not_found(), []);
     let inside = cloud
-        .items()
+        .named_items()
         .into_iter()
         .filter(|(_, _, parent)| *parent == Parent::Folder(folder.id()))
         .count();
@@ -2345,7 +2345,7 @@ async fn a_many_item_edit_that_loses_its_race_is_re_applied_in_full() {
     assert_eq!(trashed.done().len(), 3);
     assert_eq!(trashed.not_found(), []);
     let in_trash = cloud
-        .items()
+        .named_items()
         .into_iter()
         .filter(|(_, _, parent)| *parent == Parent::Trash)
         .count();
@@ -2358,7 +2358,7 @@ async fn a_many_item_edit_that_loses_its_race_is_re_applied_in_full() {
         .unwrap();
     assert_eq!(purged.done().len(), 3);
     assert_eq!(purged.not_found(), [phantom]);
-    assert_eq!(cloud.items().len(), 1);
+    assert_eq!(cloud.named_items().len(), 1);
     assert_sound(&cloud);
 
     let (document, _) = document_with_a_page(&api).await;
@@ -2372,7 +2372,7 @@ async fn a_many_item_edit_that_loses_its_race_is_re_applied_in_full() {
 
 #[tokio::test]
 async fn a_lost_race_waits_longer_before_each_retry() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let env = TestEnv::new(cloud.clone());
     let api = crate::fake::from_session(env.clone(), given_session(), &options());
     let folder = api
@@ -2418,7 +2418,7 @@ fn a_native_client_yields_edits_that_can_be_spawned() {
 
 #[tokio::test]
 async fn a_stale_root_read_does_not_rewind_the_client() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("first", Destination::Root).await.unwrap();
     let current = api.refresh().await.unwrap();
@@ -2443,7 +2443,7 @@ async fn a_stale_root_read_does_not_rewind_the_client() {
 
 #[tokio::test]
 async fn a_lost_race_gives_up_when_retries_are_off() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = crate::fake::from_session(
         TestEnv::new(cloud.clone()),
         given_session(),
@@ -2468,7 +2468,7 @@ async fn a_lost_race_gives_up_when_retries_are_off() {
 
 #[tokio::test]
 async fn a_transport_failure_is_reported_as_itself() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.fail_requests(1);
     assert!(matches!(
@@ -2517,7 +2517,7 @@ async fn a_blob_cut_short_is_refused_rather_than_cached() {
 
 #[tokio::test]
 async fn uploads_through_the_ingestion_endpoint() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .raw()
@@ -2537,7 +2537,7 @@ async fn uploads_through_the_ingestion_endpoint() {
 
 #[tokio::test]
 async fn commit_coalesces_edits_to_one_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api
         .create_folder("before", Destination::Root)
@@ -2569,7 +2569,7 @@ async fn commit_coalesces_edits_to_one_item() {
 
 #[tokio::test]
 async fn a_reading_position_carries_when_it_was_reached() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("book", Destination::Root).await.unwrap();
     let generation = api.refresh().await.unwrap().generation;
@@ -2587,7 +2587,7 @@ async fn a_reading_position_carries_when_it_was_reached() {
 
 #[tokio::test]
 async fn commit_writes_files_beside_the_metadata_edit() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let book = api
         .create_document(
@@ -2673,7 +2673,7 @@ async fn commit_writes_files_beside_the_metadata_edit() {
 
 #[tokio::test]
 async fn commit_creates_folders_with_the_id_it_was_given() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let generation = api.refresh().await.unwrap().generation;
     let folder = id("f1");
@@ -2693,14 +2693,14 @@ async fn commit_creates_folders_with_the_id_it_was_given() {
     assert_sound(&cloud);
 
     assert_eq!(
-        cloud.items(),
+        cloud.named_items(),
         vec![(folder.to_string(), "new".to_owned(), Parent::Root)]
     );
 }
 
 #[tokio::test]
 async fn commit_reports_a_vanished_item_rather_than_failing_the_batch() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let kept = api.create_folder("kept", Destination::Root).await.unwrap();
     cloud.insert_item(id("doomed").text().as_str(), "doomed", Parent::Root);
@@ -2725,7 +2725,7 @@ async fn commit_reports_a_vanished_item_rather_than_failing_the_batch() {
 
 #[tokio::test]
 async fn commit_writes_nothing_when_every_target_is_gone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let generation = api.refresh().await.unwrap().generation;
 
@@ -2750,7 +2750,7 @@ async fn commit_writes_nothing_when_every_target_is_gone() {
 
 #[tokio::test]
 async fn commit_judges_a_move_by_where_the_batch_leaves_the_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -2791,7 +2791,7 @@ async fn commit_judges_a_move_by_where_the_batch_leaves_the_item() {
 
 #[tokio::test]
 async fn commit_allows_a_move_into_a_folder_the_same_batch_creates() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -2836,7 +2836,7 @@ async fn commit_allows_a_move_into_a_folder_the_same_batch_creates() {
 
 #[tokio::test]
 async fn commit_never_retries_a_lost_race() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("one", Destination::Root).await.unwrap();
     let generation = api.refresh().await.unwrap().generation;
@@ -2857,7 +2857,7 @@ async fn commit_never_retries_a_lost_race() {
     // whoever raced us is untouched: the batch has to be recomputed, not re-sent
     assert!(
         cloud
-            .items()
+            .named_items()
             .iter()
             .any(|(_, name, _)| name == "written by someone else")
     );
@@ -2865,7 +2865,7 @@ async fn commit_never_retries_a_lost_race() {
 
 #[tokio::test]
 async fn a_batch_commit_reads_a_root_it_holds_an_older_generation_of() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("one", Destination::Root).await.unwrap();
     cloud.insert_item(&id("theirs").text(), "theirs", Parent::Root);
@@ -2879,12 +2879,12 @@ async fn a_batch_commit_reads_a_root_it_holds_an_older_generation_of() {
         .await
         .unwrap();
     assert_eq!(outcome.applied, [folder.id()]);
-    assert!(cloud.items().iter().any(|(_, name, _)| name == "two"));
+    assert!(cloud.named_items().iter().any(|(_, name, _)| name == "two"));
 }
 
 #[tokio::test]
 async fn an_edit_starts_from_the_root_it_last_wrote() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("one", Destination::Root).await.unwrap();
 
@@ -2898,7 +2898,7 @@ async fn an_edit_starts_from_the_root_it_last_wrote() {
 
 #[tokio::test]
 async fn an_edit_after_another_device_wrote_reads_the_root_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("one", Destination::Root).await.unwrap();
     cloud.insert_item(&id("theirs").text(), "theirs", Parent::Root);
@@ -2913,12 +2913,12 @@ async fn an_edit_after_another_device_wrote_reads_the_root_once() {
         "the refused one and the next"
     );
     assert_eq!(api.metadata(renamed).await.unwrap().name(), "two");
-    assert_eq!(cloud.items().len(), 2);
+    assert_eq!(cloud.named_items().len(), 2);
 }
 
 #[tokio::test]
 async fn a_folder_another_device_just_made_is_found_by_reading_the_root() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let item = api.create_folder("mine", Destination::Root).await.unwrap();
     let hash = cloud.insert_item(&id("theirs").text(), "theirs", Parent::Root);
@@ -2937,7 +2937,7 @@ async fn a_folder_another_device_just_made_is_found_by_reading_the_root() {
     api.create_folder("inside", newer).await.unwrap();
     assert!(
         cloud
-            .items()
+            .named_items()
             .iter()
             .any(|(_, name, parent)| name == "inside" && *parent == Parent::Folder(newer.id()))
     );
@@ -2946,7 +2946,7 @@ async fn a_folder_another_device_just_made_is_found_by_reading_the_root() {
 
 #[tokio::test]
 async fn a_warm_cache_saves_the_reads_it_already_did() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let first = client(&cloud);
     let folder = first
         .create_folder("cached", Destination::Root)
@@ -2968,7 +2968,7 @@ async fn a_warm_cache_saves_the_reads_it_already_did() {
 
 #[tokio::test]
 async fn an_unreadable_cache_dump_is_refused_and_leaves_the_cache_as_it_was() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(&id("folder").text(), "notes", Parent::Root);
     let api = client(&cloud);
     assert!(!api.raw().load_cache("not a cache"));
@@ -2984,7 +2984,7 @@ async fn an_unreadable_cache_dump_is_refused_and_leaves_the_cache_as_it_was() {
 
 #[tokio::test]
 async fn pruning_forgets_what_the_account_no_longer_refers_to() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("one", Destination::Root).await.unwrap();
     let renamed = api.rename(folder, "two").await.unwrap();
@@ -2998,7 +2998,7 @@ async fn pruning_forgets_what_the_account_no_longer_refers_to() {
 
 #[tokio::test]
 async fn pruning_skips_an_item_whose_index_is_gone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let kept = api.create_folder("kept", Destination::Root).await.unwrap();
     let lost = cloud.insert_item(id("lost").text().as_str(), "lost", Parent::Root);
@@ -3026,7 +3026,7 @@ async fn a_schema_three_account_still_writes_a_schema_four_root() {
 
 #[tokio::test]
 async fn a_check_of_the_wrong_kind_of_item_is_refused_without_writing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let document = api
@@ -3077,7 +3077,7 @@ async fn a_check_of_the_wrong_kind_of_item_is_refused_without_writing() {
 
 #[tokio::test]
 async fn nothing_is_put_or_moved_into_a_folder_the_account_lacks() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -3141,7 +3141,7 @@ async fn nothing_is_put_or_moved_into_a_folder_the_account_lacks() {
 
 #[tokio::test]
 async fn a_bulk_edit_naming_an_item_twice_moves_it_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let document = api
         .create_document(
@@ -3169,7 +3169,7 @@ async fn a_bulk_edit_naming_an_item_twice_moves_it_once() {
 
 #[tokio::test]
 async fn an_upload_is_never_re_sent_since_each_one_makes_a_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.fail_requests(1);
     let failed = api
@@ -3184,7 +3184,7 @@ async fn an_upload_is_never_re_sent_since_each_one_makes_a_document() {
         matches!(failed, Err(SendBodyError::Account(Error::Transport(_)))),
         "{failed:?}"
     );
-    let once = cloud.traffic().once;
+    let once = cloud.calls().once;
     assert_eq!(once.len(), 1, "sent once and not again: {once:?}");
     assert!(once[0].ends_with("/doc/v2/files"), "{once:?}");
     assert_eq!(api.platform().uploads(), 1);
@@ -3192,7 +3192,7 @@ async fn an_upload_is_never_re_sent_since_each_one_makes_a_document() {
 
 #[tokio::test]
 async fn every_edit_dates_the_item_to_when_it_was_made() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let document = api
@@ -3236,7 +3236,7 @@ async fn every_edit_dates_the_item_to_when_it_was_made() {
 
 #[tokio::test]
 async fn an_edit_never_dates_an_item_before_its_last_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("box", Destination::Root).await.unwrap();
     let ahead = 1_900_000_000_000;
@@ -3271,7 +3271,7 @@ async fn an_edit_never_dates_an_item_before_its_last_write() {
 
 #[tokio::test]
 async fn concurrent_reads_of_one_blob_share_one_request() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let hash = cloud.insert_document(id("book").text().as_str(), "a book", b"pdf bytes");
     let book = ItemRef::assume(id("book"), hash);
     let api = client(&cloud);
@@ -3304,7 +3304,7 @@ async fn concurrent_reads_of_one_blob_share_one_request() {
 
 #[tokio::test]
 async fn a_reader_waiting_on_a_failed_read_makes_its_own() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let hash = cloud.insert_document(id("book").text().as_str(), "a book", b"pdf bytes");
     let book = ItemRef::new(id("book"), hash);
     let api = client(&cloud);
@@ -3318,11 +3318,11 @@ async fn a_reader_waiting_on_a_failed_read_makes_its_own() {
 
 #[tokio::test]
 async fn a_folder_handed_to_the_ingestion_endpoint_is_made_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     api.raw().ingest_folder("box").await.unwrap();
-    assert_eq!(cloud.items().len(), 1);
-    assert_eq!(cloud.traffic().once.len(), 1);
+    assert_eq!(cloud.named_items().len(), 1);
+    assert_eq!(cloud.calls().once.len(), 1);
     assert!(format!("{:?}", api.raw()).starts_with("RawClient"));
     assert!(format!("{:?}", api.notifications()).starts_with("Notifications"));
 }
@@ -3330,7 +3330,7 @@ async fn a_folder_handed_to_the_ingestion_endpoint_is_made_once() {
 #[tokio::test]
 async fn a_platform_that_answers_too_few_requests_is_refused() {
     use crate::platform::Platform as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.answer_short(2);
     let platform = TestEnv::new(cloud);
     let unanswered = |error: &Error<crate::fake::Unreachable>| {
@@ -3399,7 +3399,7 @@ async fn a_platform_that_answers_too_few_requests_is_refused() {
 
 #[tokio::test]
 async fn a_request_that_fails_does_not_fail_the_others_of_its_batch() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let first = cloud.insert_item(&id("first").text(), "first", Parent::Root);
     let second = cloud.insert_item(&id("second").text(), "second", Parent::Root);
     let api = client(&cloud);
@@ -3410,7 +3410,7 @@ async fn a_request_that_fails_does_not_fail_the_others_of_its_batch() {
         api.raw().item_index(ItemRef::new(id("second"), second)),
     )
     .await;
-    assert_eq!(cloud.traffic().batches, [2], "both went in one batch");
+    assert_eq!(cloud.calls().batches, [2], "both went in one batch");
     assert!(matches!(failed, Err(Error::Transport(_))));
     assert!(answered.is_ok(), "the read beside it was answered");
 }
@@ -3419,11 +3419,11 @@ async fn a_request_that_fails_does_not_fail_the_others_of_its_batch() {
 async fn a_root_write_goes_alone_and_is_not_sent_again_when_another_caller_leaves() {
     use futures_util::FutureExt as _;
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let folder = cloud.insert_item(&id("folder").text(), "folder", Parent::Root);
     let api = client(&cloud);
     let root = api.raw().root().await.unwrap();
-    let before = cloud.traffic().batches.len();
+    let before = cloud.calls().batches.len();
 
     let item = ItemRef::new(id("folder"), folder);
     let mut reading = Box::pin(api.raw().item_index(item));
@@ -3458,15 +3458,15 @@ async fn a_root_write_goes_alone_and_is_not_sent_again_when_another_caller_leave
     let traffic = cloud.traffic();
     assert_eq!(traffic.root_writes, 1, "the write went once");
     assert!(
-        traffic.batches[before..].contains(&1),
+        cloud.calls().batches[before..].contains(&1),
         "and in a call of its own: {:?}",
-        &traffic.batches[before..]
+        &cloud.calls().batches[before..]
     );
 }
 
 #[tokio::test]
 async fn a_move_into_itself_or_below_itself_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let outer = api.create_folder("outer", Destination::Root).await.unwrap();
     let inner = api
@@ -3524,7 +3524,7 @@ async fn a_move_into_itself_or_below_itself_is_refused() {
 
 #[tokio::test]
 async fn a_document_with_nowhere_to_go_is_refused_before_its_body_is_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let before = cloud.traffic();
     let error = api
@@ -3549,7 +3549,7 @@ async fn a_document_with_nowhere_to_go_is_refused_before_its_body_is_sent() {
 
 #[tokio::test]
 async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let folders: Vec<ItemRef> = (0..20)
         .map(|number| {
             let item = id(&format!("f{number}"));
@@ -3562,9 +3562,9 @@ async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
         .collect();
 
     let api = client(&cloud);
-    let before = cloud.traffic().batches.len();
+    let before = cloud.calls().batches.len();
     api.move_many(&folders, Destination::Trash).await.unwrap();
-    let batches = cloud.traffic().batches[before..].to_vec();
+    let batches = cloud.calls().batches[before..].to_vec();
     assert!(
         batches.iter().all(|size| *size == 1 || size % 20 == 0),
         "what is read or written for each of the 20 items goes in one batch: {batches:?}"
@@ -3577,9 +3577,9 @@ async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
         .iter()
         .map(|folder| Mutation::new(folder.id(), Edit::Rename("renamed".to_owned())))
         .collect();
-    let before = cloud.traffic().batches.len();
+    let before = cloud.calls().batches.len();
     api.commit(&renames, generation).await.unwrap();
-    let batches = cloud.traffic().batches[before..].to_vec();
+    let batches = cloud.calls().batches[before..].to_vec();
     assert!(
         batches.iter().all(|size| *size == 1 || size % 20 == 0),
         "what is read or written for each of the 20 items goes in one batch: {batches:?}"
@@ -3589,7 +3589,7 @@ async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
 
 #[tokio::test]
 async fn a_lost_race_is_recognized_however_the_refusal_is_written() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let root = api.raw().root().await.unwrap();
     for (status, body) in [
@@ -3625,14 +3625,14 @@ async fn a_lost_race_is_recognized_however_the_refusal_is_written() {
 #[tokio::test]
 async fn a_platform_gets_no_more_requests_in_a_call_than_it_says_it_takes() {
     use crate::platform::Platform as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     assert_eq!(TestEnv::new(cloud.clone()).max_batch().get(), 1024);
     let api = crate::fake::from_session(
         TestEnv::new(cloud.clone()).with_max_batch(100),
         given_session(),
         &options(),
     );
-    let before = cloud.traffic().batches.len();
+    let before = cloud.calls().batches.len();
     let reads = futures_util::future::join_all((0..5_000u32).map(|index| {
         let hash = FileHash::of(&index.to_be_bytes());
         let raw = api.raw();
@@ -3641,18 +3641,19 @@ async fn a_platform_gets_no_more_requests_in_a_call_than_it_says_it_takes() {
     }))
     .await;
     assert_eq!(reads.len(), 5_000);
-    assert_eq!(cloud.traffic().batches[before..], [100; 50]);
+    assert_eq!(cloud.calls().batches[before..], [100; 50]);
 }
 
 #[tokio::test]
 async fn whether_a_blob_is_held_is_asked_by_status_without_reading_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let body = vec![7u8; 4096];
     cloud.insert_document("held", "held", &body);
     let held = FileHash::of(&body);
     let missing = FileHash::of(b"never sent");
     let before = cloud.traffic();
+    let batches_before = cloud.calls().batches.len();
 
     let asked = [
         crate::entities::ItemFile::new(id("held"), pdf_name(), held, 0),
@@ -3667,12 +3668,12 @@ async fn whether_a_blob_is_held_is_asked_by_status_without_reading_it() {
         after.blob_bytes_read, before.blob_bytes_read,
         "no body was read"
     );
-    assert_eq!(after.batches.len() - before.batches.len(), 1, "one batch");
+    assert_eq!(cloud.calls().batches.len() - batches_before, 1, "one batch");
 }
 
 #[tokio::test]
 async fn a_blob_read_refused_for_anything_but_absence_is_an_error() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let body = b"%PDF".to_vec();
     cloud.insert_document("doc", "doc", &body);
@@ -3697,7 +3698,7 @@ async fn a_blob_read_refused_for_anything_but_absence_is_an_error() {
 
 #[tokio::test]
 async fn the_fake_store_refuses_a_range_whether_or_not_it_holds_the_blob() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let body = b"%PDF".to_vec();
     cloud.insert_document("doc", "doc", &body);
@@ -3715,7 +3716,7 @@ async fn the_fake_store_refuses_a_range_whether_or_not_it_holds_the_blob() {
 
 #[tokio::test]
 async fn a_bulk_edit_lists_an_item_asked_for_twice_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let first = api.create_folder("one", Destination::Root).await.unwrap();
     let moved = api
@@ -3766,7 +3767,7 @@ async fn put_merged(
 
 #[tokio::test]
 async fn a_metadata_edit_merged_onto_another_change_keeps_both() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (folder, mut ours) = read_then_wait(&api).await;
     ours.set_starred(true);
@@ -3782,7 +3783,7 @@ async fn a_metadata_edit_merged_onto_another_change_keeps_both() {
 
 #[tokio::test]
 async fn of_two_edits_of_one_field_the_later_wins() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (folder, mut ours) = read_then_wait(&api).await;
     ours.set_name("older");
@@ -3803,7 +3804,7 @@ async fn of_two_edits_of_one_field_the_later_wins() {
 
 #[tokio::test]
 async fn an_extra_key_edit_merges_onto_another_change() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (folder, mut ours) = read_then_wait(&api).await;
     ours.set_extra("shelvedBy", "me".into()).unwrap();
@@ -3819,7 +3820,7 @@ async fn an_extra_key_edit_merges_onto_another_change() {
 #[cfg(feature = "library")]
 #[tokio::test]
 async fn a_page_added_here_and_one_added_elsewhere_both_survive_a_merge() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let (document, first) = notebook_with_a_page(&cloud);
@@ -3848,7 +3849,7 @@ async fn a_page_added_here_and_one_added_elsewhere_both_survive_a_merge() {
 async fn an_epub_s_page_count_is_set_once_its_files_show_no_pdf() {
     use crate::error::PageCountError;
     use crate::files::ContentEditError;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let create = |kind| {
         let api = &api;

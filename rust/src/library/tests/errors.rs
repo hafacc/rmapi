@@ -90,7 +90,7 @@ fn old_page() -> Vec<u8> {
 
 #[tokio::test]
 async fn a_page_of_an_old_version_is_read_and_is_not_opened_for_writing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(old_page()))]);
     let library = library(&cloud);
     synced(&library).await;
@@ -114,7 +114,7 @@ async fn a_page_of_an_old_version_is_read_and_is_not_opened_for_writing() {
 
 #[tokio::test]
 async fn a_page_file_that_is_no_page_is_damaged_to_read_and_not_editable_to_open() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let garbage = b"not a page at all, however long it goes on for".to_vec();
     let hash = FileHash::of(&garbage);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(garbage))]);
@@ -137,7 +137,7 @@ async fn a_page_file_that_is_no_page_is_damaged_to_read_and_not_editable_to_open
 
 #[tokio::test]
 async fn a_page_added_where_no_index_fits_between_its_neighbors_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     cloud.edit_content(doc.text().as_str(), |content| {
         content["cPages"]["pages"][0]["idx"]["value"] = serde_json::json!("b");
@@ -192,7 +192,7 @@ async fn a_saved_page_edit_cut_short_is_refused_when_the_library_is_loaded() {
 
 #[tokio::test]
 async fn a_content_the_account_turned_into_another_kind_keeps_the_local_edits_and_says_why() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(tablet_page()))]);
     let store = Arc::new(MemoryStore::new());
     let saved_state = SavedState::default();

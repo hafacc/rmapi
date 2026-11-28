@@ -403,7 +403,7 @@ async fn shown_page<P: crate::platform::Platform>(
 
 impl World {
     async fn new(replica_count: usize) -> Self {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         cloud.insert_item(id("f0").text().as_str(), "f0", Parent::Root);
         cloud.insert_item(id("f1").text().as_str(), "f1", Parent::Folder(id("f0")));
         cloud.insert_document(id("d0").text().as_str(), "d0", b"one");
@@ -719,7 +719,7 @@ impl World {
             Step::TabletRename(item, name, ahead) => {
                 let mut items: Vec<String> = self
                     .cloud
-                    .items()
+                    .named_items()
                     .into_iter()
                     .map(|(id, _, _)| id)
                     .collect();
@@ -807,7 +807,7 @@ impl World {
         let account_items = {
             let mut items: Vec<(String, String)> = self
                 .cloud
-                .items()
+                .named_items()
                 .into_iter()
                 .map(|(id, name, _)| (id, name))
                 .collect();

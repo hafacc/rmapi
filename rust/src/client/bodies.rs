@@ -112,7 +112,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_is_sent_by_the_platform_and_read_back_into_its_store() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let pdf = Bytes::from_static(b"%PDF held");
         let document = api
@@ -165,7 +165,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_body_is_sent_beside_the_small_files_not_before_them() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         cloud.pace(Duration::from_secs(1), Duration::from_secs(3));
         let api = client(&cloud);
         let pdf = Bytes::from_static(b"%PDF large");
@@ -185,7 +185,7 @@ mod tests {
 
         // the body overlaps the root read and the files' batch; sent first, it would make eight
         assert_eq!(started.elapsed().as_secs(), 6, "round trips, end to end");
-        assert_eq!(cloud.traffic().crossings, 6);
+        assert_eq!(cloud.calls().crossings, 6);
         assert_eq!(
             cloud.paced(),
             [
@@ -202,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_read_cut_short_is_refused() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let pdf = Bytes::from_static(b"%PDF real");
         let document = api
@@ -275,7 +275,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_left_to_choose_is_of_the_document_s_own_type_or_else_the_other() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let both: &[(BodyKind, &[u8])] = &[(BodyKind::Epub, b"epub"), (BodyKind::Pdf, b"pdf")];
         let book = with_bodies(&cloud, "book", DocumentKind::Epub, both);
@@ -301,7 +301,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_body_names_the_kind_asked_for() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let id = crate::fake::id("bare");
         let metadata = crate::files::Metadata::new_item_at(
@@ -324,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_is_handed_to_the_ingestion_endpoint_once() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let pdf = Bytes::from_static(b"%PDF ingested");
         let made = api
@@ -340,7 +340,7 @@ mod tests {
             .ingest("made too", BodyKind::Epub, Body::Given(&pdf))
             .await
             .unwrap();
-        let once = cloud.traffic().once;
+        let once = cloud.calls().once;
         assert_eq!(
             once.iter()
                 .filter(|url| url.ends_with("/doc/v2/files"))
@@ -351,7 +351,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_the_store_does_not_hold_is_unavailable_not_a_platform_failure() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let gone = FileHash::of(b"%PDF gone");
         let stored = crate::entities::StoredBody::new(BodyKind::Pdf, gone, 9);
@@ -387,12 +387,12 @@ mod tests {
                 .await,
             Err(SendBodyError::Unavailable(hash)) if hash == gone
         ));
-        assert!(cloud.items().is_empty(), "nothing was written");
+        assert!(cloud.named_items().is_empty(), "nothing was written");
     }
 
     #[tokio::test]
     async fn a_refused_body_is_reported_with_its_status() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         cloud.server_errors(1);
         let pdf = Bytes::from_static(b"%PDF");

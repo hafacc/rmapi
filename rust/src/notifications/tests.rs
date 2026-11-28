@@ -31,7 +31,7 @@ fn without(key: &str) -> String {
 
 fn client(sockets: &FakeSockets) -> Client<TestEnv> {
     crate::fake::from_session(
-        TestEnv::new(FakeCloud::new()).with_sockets(sockets.clone()),
+        TestEnv::new(FakeCloud::default()).with_sockets(sockets.clone()),
         crate::fake::given_session(),
         &options(),
     )
@@ -369,7 +369,7 @@ async fn a_connected_client_renews_a_refused_session_and_opens_again() {
         Script::Refuse(401),
         Script::Open(vec![Step::text(SYNC_COMPLETE)]),
     ]);
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let device = crate::auth::DeviceToken::parse(crate::fake::DEVICE_TOKEN).unwrap();
     let env = TestEnv::new(cloud.clone()).with_sockets(sockets.clone());
     let api = crate::fake::of_device(env, &device, &options());
@@ -403,7 +403,7 @@ fn of_device(cloud: &FakeCloud, sockets: &FakeSockets) -> Client<TestEnv> {
 #[tokio::test(start_paused = true)]
 async fn a_busy_auth_host_is_a_failed_open_and_tried_again() {
     let sockets = FakeSockets::new([Script::Open(vec![Step::text(SYNC_COMPLETE)])]);
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.busy_auth(2);
     let api = of_device(&cloud, &sockets);
     let mut notifications = api.notifications();
@@ -421,7 +421,7 @@ async fn a_busy_auth_host_while_renewing_is_a_failed_open_and_renewed_again() {
         Script::Refuse(401),
         Script::Open(vec![Step::text(SYNC_COMPLETE)]),
     ]);
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = of_device(&cloud, &sockets);
     api.refresh().await.unwrap();
     cloud.busy_auth(1);
@@ -436,7 +436,7 @@ async fn a_busy_auth_host_while_renewing_is_a_failed_open_and_renewed_again() {
 #[tokio::test]
 async fn a_revoked_device_token_ends_the_stream() {
     let sockets = FakeSockets::new([Script::Open(Vec::new())]);
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.revoke_device();
     let api = of_device(&cloud, &sockets);
 
@@ -472,7 +472,7 @@ async fn a_socket_that_will_not_open_is_tried_again_waiting_longer_up_to_a_bound
 #[tokio::test(start_paused = true)]
 async fn a_busy_auth_host_is_waited_out_however_long_it_lasts() {
     let sockets = FakeSockets::new([Script::Open(vec![Step::text(SYNC_COMPLETE)])]);
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.busy_auth(10);
     let api = of_device(&cloud, &sockets);
 

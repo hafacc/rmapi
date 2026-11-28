@@ -8,7 +8,7 @@ use std::assert_matches;
 
 #[tokio::test]
 async fn the_platform_reads_a_body_into_its_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -29,7 +29,7 @@ async fn the_platform_reads_a_body_into_its_store() {
 
 #[tokio::test]
 async fn a_body_read_that_is_not_what_was_asked_for_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -52,7 +52,7 @@ async fn a_body_read_that_is_not_what_was_asked_for_is_refused() {
 async fn a_body_download_reports_its_bytes_as_they_arrive() {
     use crate::DownloadProgress;
     use crate::library::Handles as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf!");
     let library = library(&cloud);
     synced(&library).await;
@@ -82,7 +82,7 @@ async fn a_body_download_reports_its_bytes_as_they_arrive() {
 async fn a_file_that_is_not_a_body_reports_once_it_is_stored() {
     use crate::files::{FileName, FileRole};
     use crate::library::Handles as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -100,7 +100,7 @@ async fn a_file_that_is_not_a_body_reports_once_it_is_stored() {
 #[tokio::test]
 async fn a_download_dropped_partway_stores_nothing() {
     use crate::library::Handles as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let library = library(&cloud);
     synced(&library).await;

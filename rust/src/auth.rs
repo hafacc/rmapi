@@ -556,18 +556,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_connect_code_becomes_a_device_token() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         let device = register(&env, &auth_options()).await.unwrap();
         assert_eq!(device.as_str(), DEVICE_TOKEN);
     }
 
     #[tokio::test]
     async fn registering_is_never_re_sent_since_a_code_works_once() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         env.cloud().fail_requests(1);
         let failed = register(&env, &auth_options()).await;
         assert!(matches!(failed, Err(Error::Transport(_))), "{failed:?}");
-        let once = env.cloud().traffic().once;
+        let once = env.cloud().calls().once;
         assert_eq!(once.len(), 1, "sent once and not again: {once:?}");
         assert!(once[0].ends_with("/device/new"), "{once:?}");
     }
@@ -589,7 +589,7 @@ mod tests {
 
     #[tokio::test]
     async fn registering_asks_the_auth_host_the_client_options_name() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         register(&env, &auth_options()).await.unwrap();
         let elsewhere = ClientOptions {
             auth_host: "https://nowhere.test".into(),
@@ -601,7 +601,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_device_token_becomes_a_session() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         let session = SessionToken::fetch(&env, &device(), &auth_options())
             .await
             .unwrap();
@@ -612,7 +612,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_token_answered_with_a_trailing_newline_is_read() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         env.cloud().answer_auth_with(&format!("{DEVICE_TOKEN}\n"));
         let device = register(&env, &auth_options()).await.unwrap();
         assert_eq!(device.as_str(), DEVICE_TOKEN);
@@ -625,7 +625,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_registration_answered_with_no_jwt_keeps_the_answer() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         env.cloud().answer_auth_with("not a token");
         let error = register(&env, &auth_options()).await.unwrap_err();
         let Error::Validation(error) = error else {
@@ -637,7 +637,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_session_answered_with_no_jwt_is_refused_as_a_session() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         env.cloud().answer_auth_with("not a token");
         let error = SessionToken::fetch(&env, &device(), &auth_options())
             .await
@@ -748,7 +748,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_transport_failure_is_not_a_refusal() {
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         env.cloud().fail_requests(1);
         let error = SessionToken::fetch(&env, &device(), &auth_options())
             .await

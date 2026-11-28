@@ -42,11 +42,11 @@ required-features = ["cli"]
 # timed with `#[bench]`, so nightly only; benches/support.rs is their shared helpers
 [[bench]]
 name = "core"
-required-features = ["bindings"]
+required-features = ["bindings", "testing"]
 
 [[bench]]
 name = "open"
-required-features = ["bindings"]
+required-features = ["bindings", "testing"]
 
 [[bench]]
 name = "page"
@@ -56,7 +56,7 @@ required-features = ["bindings"]
 [[bench]]
 name = "network"
 harness = false
-required-features = ["bindings"]
+required-features = ["bindings", "testing"]
 
 [features]
 default = ["default-platform", "native", "client", "library", "page", "template"]
@@ -94,6 +94,9 @@ archive = ["client", "dep:zip", "dep:flate2"]
 # binding to carry them as numbers, and `views`, the flat buffers it hands pages and
 # listings over in
 bindings = ["client", "library", "page", "template"]
+# `testing`, an in-memory reMarkable cloud that answers a platform's requests, for the tests of
+# an app and of the language bindings, and for benchmarks with its checks off
+testing = []
 # the `rmapi` command line, for trying the crate against a real account
 cli = ["default-platform", "native", "client", "template", "dep:clap", "tokio/macros"]
 

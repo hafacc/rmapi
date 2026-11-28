@@ -49,7 +49,7 @@ fn settings() -> DocumentOptions<'static> {
 
 #[tokio::test]
 async fn a_body_sent_counts_its_bytes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let body = Bytes::from_static(b"the epub");
@@ -80,7 +80,7 @@ async fn a_body_sent_counts_its_bytes() {
 
 #[tokio::test]
 async fn a_document_made_offline_shows_at_once_and_lands_with_every_file() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "books", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -187,7 +187,7 @@ async fn a_document_made_offline_shows_at_once_and_lands_with_every_file() {
 
 #[tokio::test]
 async fn a_document_waits_out_a_failed_sync_and_a_lost_race() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let doc = create(
@@ -217,7 +217,7 @@ async fn a_document_waits_out_a_failed_sync_and_a_lost_race() {
     assert_matches!(outcome, SyncOutcome::Synced { retries: 1, .. });
     assert_eq!(
         cloud
-            .items()
+            .named_items()
             .iter()
             .filter(|(id, ..)| id == doc.text().as_str())
             .count(),
@@ -228,7 +228,7 @@ async fn a_document_waits_out_a_failed_sync_and_a_lost_race() {
 
 #[tokio::test]
 async fn a_write_whose_answer_was_lost_does_not_make_the_document_twice() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let doc = create(
@@ -246,7 +246,7 @@ async fn a_write_whose_answer_was_lost_does_not_make_the_document_twice() {
     cloud.swallow_responses(1);
     synced(&library).await;
     synced(&library).await;
-    assert_eq!(cloud.items().len(), 1);
+    assert_eq!(cloud.named_items().len(), 1);
     assert_eq!(library.tree().len(), 1);
     assert_eq!(library.unsent(), 0);
     assert!(library.tree().get(doc).unwrap().hash.is_some());
@@ -254,7 +254,7 @@ async fn a_write_whose_answer_was_lost_does_not_make_the_document_twice() {
 
 #[tokio::test]
 async fn a_queued_document_survives_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let blobs = MemoryStore::new();
     let mut saved_state = SavedState::default();
     {
@@ -289,7 +289,7 @@ async fn a_queued_document_survives_a_restart() {
     );
     assert_eq!(reopened.tree().len(), 1);
     synced(&reopened).await;
-    let (id, name, _) = cloud.items().remove(0);
+    let (id, name, _) = cloud.named_items().remove(0);
     assert_eq!(name, "kept");
     assert_eq!(cloud.file(&id, &format!("{id}.pdf")).unwrap(), b"%PDF kept");
 
@@ -302,12 +302,12 @@ async fn a_queued_document_survives_a_restart() {
         this_install(),
     );
     synced(&compacted).await;
-    assert_eq!(cloud.items().len(), 1);
+    assert_eq!(cloud.named_items().len(), 1);
 }
 
 #[tokio::test]
 async fn a_setting_changed_before_the_first_sync_goes_with_the_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let doc = create(
@@ -347,7 +347,7 @@ async fn a_setting_changed_before_the_first_sync_goes_with_the_document() {
 
 #[tokio::test]
 async fn a_body_the_platform_holds_is_sent_from_its_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let store = MemoryStore::new();
     let library = reopen(
         &cloud,
@@ -409,7 +409,7 @@ async fn a_body_the_platform_holds_is_sent_from_its_store() {
 
 #[tokio::test]
 async fn a_body_the_store_holds_something_else_for_is_never_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let store = MemoryStore::new();
     let meant = FileHash::of(b"what was meant");
     let other = Bytes::from_static(b"what the store holds");
@@ -447,12 +447,12 @@ async fn a_body_the_store_holds_something_else_for_is_never_sent() {
         "{outcome:?}"
     );
     assert_sound(&cloud);
-    assert!(cloud.items().is_empty(), "nothing was written");
+    assert!(cloud.named_items().is_empty(), "nothing was written");
 }
 
 #[tokio::test]
 async fn a_document_whose_body_the_store_lost_is_given_up_and_the_rest_is_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "books", Parent::Root);
     let store = MemoryStore::new();
     let library = reopen(
@@ -506,7 +506,7 @@ async fn a_document_whose_body_the_store_lost_is_given_up_and_the_rest_is_sent()
     assert!(library.tree().get(doc).is_none());
     assert_eq!(library.unsent(), 0);
     assert_eq!(
-        cloud.items(),
+        cloud.named_items(),
         [(
             id("folder").text().as_str().to_owned(),
             "shelf".to_owned(),
@@ -521,7 +521,7 @@ async fn a_document_whose_body_the_store_lost_is_given_up_and_the_rest_is_sent()
 
 #[tokio::test]
 async fn a_sweep_while_a_document_is_being_made_keeps_its_body() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let stored = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let library = reopen(
         &cloud,
@@ -558,13 +558,13 @@ async fn a_sweep_while_a_document_is_being_made_keeps_its_body() {
         b"%PDF swept?".as_slice()
     );
     assert_matches!(synced(&library).await, SyncOutcome::Synced { sent: 1, .. });
-    assert_eq!(cloud.items().len(), 1);
+    assert_eq!(cloud.named_items().len(), 1);
     assert_sound(&cloud);
 }
 
 #[tokio::test]
 async fn a_kept_body_is_swept_once_its_document_is_deleted_unsent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let store = MemoryStore::new();
     let library = reopen(
         &cloud,
@@ -602,12 +602,12 @@ async fn a_kept_body_is_swept_once_its_document_is_deleted_unsent() {
     library.prune_store().await.unwrap();
     assert_eq!(store.get_now(hash), None);
     assert_eq!(library.client().platform().uploads(), 0);
-    assert_eq!(cloud.items().len(), 0);
+    assert_eq!(cloud.named_items().len(), 0);
 }
 
 #[tokio::test]
 async fn a_folder_and_a_document_made_in_the_trash_land_trashed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
 
@@ -635,7 +635,7 @@ async fn a_folder_and_a_document_made_in_the_trash_land_trashed() {
         (document.to_string(), "old paper".to_owned(), Parent::Trash),
     ];
     expected.sort();
-    assert_eq!(cloud.items(), expected);
+    assert_eq!(cloud.named_items(), expected);
     assert_sound(&cloud);
 }
 
@@ -667,7 +667,7 @@ impl Store for ClaimsAll {
 
 #[tokio::test]
 async fn a_body_the_platform_cannot_find_to_send_is_given_up_not_a_store_failure() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = reopen(
         &cloud,
         ClaimsAll::default(),
@@ -699,7 +699,7 @@ async fn a_body_the_platform_cannot_find_to_send_is_given_up_not_a_store_failure
         ),
         "{outcome:?}"
     );
-    assert!(cloud.items().is_empty(), "nothing was written");
+    assert!(cloud.named_items().is_empty(), "nothing was written");
     assert_sound(&cloud);
 }
 
@@ -733,7 +733,7 @@ impl Store for HeldWrites {
 
 #[tokio::test]
 async fn a_body_being_stored_holds_up_no_other_edit() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = reopen(
         &cloud,
         HeldWrites::default(),

@@ -307,7 +307,7 @@ mod tests {
 
     #[tokio::test]
     async fn lists_what_one_call_per_item_would() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
         cloud.insert_document(id("book").text().as_str(), "book", b"pdf");
         cloud.insert_item(
@@ -315,7 +315,7 @@ mod tests {
             "inside",
             Parent::Folder(id("folder")),
         );
-        cloud.remove_file(id("inside").text().as_str(), ".content");
+        cloud.remove_file_ending(id("inside").text().as_str(), ".content");
         let api = client(&cloud);
 
         let listing = api.list_items_with_content().await.unwrap();
@@ -363,7 +363,7 @@ mod tests {
 
     #[tokio::test]
     async fn reads_only_what_was_asked_for() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         for index in 0..5 {
             let name = index.to_string();
             cloud.insert_item(id(&name).text().as_str(), &name, Parent::Root);
@@ -381,16 +381,16 @@ mod tests {
 
     #[tokio::test]
     async fn reads_a_batch_of_items_in_a_few_calls() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let items = crate::platform::DEFAULT_MAX_BATCH.get() + 200;
         for index in 0..items {
             cloud.insert_item(id(&index.to_string()).text().as_str(), "item", Parent::Root);
         }
         let api = client(&cloud);
-        let before = cloud.traffic().crossings;
+        let before = cloud.calls().crossings;
         let listing = api.list_items_with_content().await.unwrap();
         assert_eq!(listing.items().len(), items);
-        let crossings = cloud.traffic().crossings - before;
+        let crossings = cloud.calls().crossings - before;
         assert!(
             crossings <= 8,
             "{crossings} calls to the platform for {items} items"
@@ -399,10 +399,10 @@ mod tests {
 
     #[tokio::test]
     async fn sets_apart_an_item_without_metadata() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         cloud.insert_item(id("item").text().as_str(), "item", Parent::Root);
         cloud.insert_item(id("kept").text().as_str(), "kept", Parent::Root);
-        cloud.remove_file(id("item").text().as_str(), ".metadata");
+        cloud.remove_file_ending(id("item").text().as_str(), ".metadata");
         let api = client(&cloud);
         let listing = api.list_items().await.unwrap();
         assert_eq!(listing.items().len(), 1);
@@ -419,9 +419,9 @@ mod tests {
 
     #[tokio::test]
     async fn sets_apart_an_item_whose_content_does_not_read() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         cloud.insert_document(id("book").text().as_str(), "book", b"pdf");
-        cloud.remove_file(id("book").text().as_str(), ".content");
+        cloud.remove_file_ending(id("book").text().as_str(), ".content");
         let api = client(&cloud);
         assert_eq!(api.list_items().await.unwrap().items().len(), 1);
         let listing = api.list_items_with_content().await.unwrap();

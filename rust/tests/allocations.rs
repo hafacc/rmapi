@@ -1,11 +1,10 @@
 //! how much memory a large body costs on its way up and down, counted by the allocator
 
 // one test per binary, since the counting allocator is the whole process's
-#![cfg(all(feature = "client", feature = "default-platform"))]
+#![cfg(all(feature = "client", feature = "default-platform", feature = "testing"))]
 #![expect(
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
     clippy::unused_async_trait_impl,
     unreachable_pub,
     dead_code,

@@ -3,7 +3,7 @@
 //! about the same on a page of 100 strokes as on one of 5,000
 //!
 //! ```sh
-//! cargo +nightly bench --features bindings --bench open
+//! cargo +nightly bench --features bindings,testing --bench open
 //! ```
 //!
 //! An edit is never undone, so a page a benchmark keeps drawing on grows. Each benchmark
