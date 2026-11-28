@@ -1,0 +1,82 @@
+[
+  {
+    "scenario": "open a page of 100 strokes and read every point",
+    "wall_ms": 1.4528329999999983,
+    "cpu_ms": 2.563,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 2228224
+  },
+  {
+    "scenario": "draw 1 stroke on a page of 100",
+    "wall_ms": 0.33741699999999497,
+    "cpu_ms": 0.578,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 2228224
+  },
+  {
+    "scenario": "draw 500 strokes on a page of 100",
+    "wall_ms": 10.856790999999987,
+    "cpu_ms": 19.158,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 6488064
+  },
+  {
+    "scenario": "read what 1 stroke changed on a page of 100",
+    "wall_ms": 0.05116699999999952,
+    "cpu_ms": 0.068,
+    "down": 1,
+    "up": 0,
+    "wasm_bytes": 2228224
+  },
+  {
+    "scenario": "open a page of 5000 strokes and read every point",
+    "wall_ms": 18.67320799999999,
+    "cpu_ms": 28.597,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 44957696
+  },
+  {
+    "scenario": "draw 1 stroke on a page of 5000",
+    "wall_ms": 0.5189170000000161,
+    "cpu_ms": 1.322,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 44957696
+  },
+  {
+    "scenario": "draw 500 strokes on a page of 5000",
+    "wall_ms": 10.321333000000038,
+    "cpu_ms": 16.908,
+    "down": 2,
+    "up": 1,
+    "wasm_bytes": 44957696
+  },
+  {
+    "scenario": "read what 1 stroke changed on a page of 5000",
+    "wall_ms": 0.06879199999997354,
+    "cpu_ms": 0.102,
+    "down": 1,
+    "up": 0,
+    "wasm_bytes": 44957696
+  },
+  {
+    "scenario": "list 1400 items with metadata and read every name",
+    "wall_ms": 26.402958000000126,
+    "cpu_ms": 40.263,
+    "down": 1,
+    "up": 6,
+    "wasm_bytes": 7471104
+  },
+  {
+    "scenario": "list 5000 items with metadata and read every name",
+    "wall_ms": 64.90083400000003,
+    "cpu_ms": 77.294,
+    "down": 1,
+    "up": 12,
+    "wasm_bytes": 16121856
+  }
+]

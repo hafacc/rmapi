@@ -1,0 +1,60 @@
+name: js-build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: js
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # js/rust/ exports the Rust core to wasm, which lint and the tests import;
+      # the runner's own Rust can be older than the crates' rust-version
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: js/rust
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: wasm-pack
+      # in js/rust/, so cargo reads its .cargo/config.toml
+      - name: Lint the wasm bindings, on wasm
+        working-directory: js/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --target wasm32-unknown-unknown
+      - name: Check the lints are the workspace's
+        working-directory: .
+        run: python3 .github/lints-agree.py js/rust/Cargo.toml
+      - run: bun install --frozen-lockfile
+      - run: bun run build:wasm
+      - run: bun lint
+      - run: bun test --coverage
+      - run: bun export
+      - run: bunx publint --strict
+      - run: npm pack --ignore-scripts
+      - run: bunx @arethetypeswrong/cli --profile esm-only rmapi-js-*.tgz
+
+  # licenses, advisories, duplicate versions and sources of the wasm bindings' dependencies;
+  # see js/rust/deny.toml
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: js/rust/Cargo.toml

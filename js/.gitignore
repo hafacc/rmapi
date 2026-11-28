@@ -1,0 +1,30 @@
+# Cache #
+#########
+coverage
+node_modules
+tsconfig.tsbuildinfo
+tsconfig.build.tsbuildinfo
+.eslintcache
+
+# OS / editor #
+###############
+.DS_Store
+*.un~
+
+# Artifacts #
+#############
+dist
+docs
+docs-md
+wasm
+
+# Testing #
+###########
+test.js
+cache.json
+token.txt
+pnpm-lock.yaml
+
+# Rust #
+########
+/rust/target

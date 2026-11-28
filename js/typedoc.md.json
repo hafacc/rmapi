@@ -1,0 +1,22 @@
+{
+  "entryPoints": ["src/index.ts", "src/test-cloud.ts"],
+  "sourceLinkTemplate": "https://github.com/hafacc/rmapi/blob/{gitRevision}/{path}#L{line}",
+  "out": "docs-md",
+  "plugin": ["typedoc-plugin-markdown"],
+
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "excludeInternal": true,
+  "excludeExternals": true,
+
+  "categorizeByGroup": false,
+  "includeVersion": false,
+  "sort": ["required-first", "alphabetical"],
+  "readme": "none",
+
+  "hideBreadcrumbs": true,
+  "useHTMLAnchors": false,
+  "outputFileStrategy": "modules",
+  "entryFileName": "docs",
+  "disableSources": true
+}
