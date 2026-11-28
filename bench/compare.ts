@@ -6,7 +6,7 @@
  * is divided by the `calibration` one from the same run.
  *
  * ```sh
- * cargo +nightly bench --features bindings | tee core.txt
+ * cargo +nightly bench --features bindings,testing | tee core.txt
  * bun bench/compare.ts core core.txt [--out=core.json] [--write]
  * ```
  *

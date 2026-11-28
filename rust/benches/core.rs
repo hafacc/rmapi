@@ -3,7 +3,7 @@
 //! `bench/compare.ts` checks them against `bench/baseline.json`.
 //!
 //! ```sh
-//! cargo +nightly bench --features bindings
+//! cargo +nightly bench --features bindings,testing
 //! ```
 
 #![feature(test)]

@@ -13,7 +13,7 @@ use crate::platform::SavedState;
 
 #[tokio::test]
 async fn a_long_run_of_page_edits_shows_what_a_restart_replays() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let blobs = MemoryStore::new();
     let mut saved_state = SavedState::default();
@@ -75,7 +75,7 @@ async fn a_long_run_of_page_edits_shows_what_a_restart_replays() {
 
 #[tokio::test]
 async fn documents_with_the_same_content_each_show_their_own_edits() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let one = insert_notebook(&cloud, "one", &[("p0", None)]);
     let other = insert_notebook(&cloud, "other", &[("p0", None)]);
     let library = library(&cloud);

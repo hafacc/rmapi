@@ -202,7 +202,7 @@ pub(super) async fn synced<B: Store<Error = Unreachable>>(
 
 #[tokio::test]
 async fn a_first_sync_pulls_the_account_in() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "notes", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf bytes");
 
@@ -219,7 +219,7 @@ async fn a_first_sync_pulls_the_account_in() {
 
 #[tokio::test]
 async fn the_root_index_is_what_carries_each_item_size() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", &vec![0u8; 5_000]);
     let library = library(&cloud);
     synced(&library).await;
@@ -234,7 +234,7 @@ async fn the_root_index_is_what_carries_each_item_size() {
 
 #[tokio::test]
 async fn an_edit_shows_at_once_and_lands_on_the_next_sync() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -259,7 +259,7 @@ async fn an_edit_shows_at_once_and_lands_on_the_next_sync() {
 
 #[tokio::test]
 async fn a_second_sync_with_nothing_to_say_writes_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -271,7 +271,7 @@ async fn a_second_sync_with_nothing_to_say_writes_nothing() {
 
 #[tokio::test]
 async fn a_rename_here_and_a_move_there_both_survive() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -292,7 +292,7 @@ async fn a_rename_here_and_a_move_there_both_survive() {
 
 #[tokio::test]
 async fn a_newer_remote_write_wins_the_same_field() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -310,7 +310,7 @@ async fn a_newer_remote_write_wins_the_same_field() {
 
 #[tokio::test]
 async fn an_item_whose_folder_another_device_purged_is_shown_stray_with_nothing_written() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("outer").text().as_str(), "outer", Parent::Root);
     cloud.insert_item(
         id("inner").text().as_str(),
@@ -350,7 +350,7 @@ async fn an_item_whose_folder_another_device_purged_is_shown_stray_with_nothing_
 
 #[tokio::test]
 async fn a_create_and_a_move_into_a_purged_folder_are_sent_as_asked_and_shown_stray() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("gone").text().as_str(), "gone", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
@@ -380,7 +380,7 @@ async fn a_create_and_a_move_into_a_purged_folder_are_sent_as_asked_and_shown_st
 
 #[tokio::test]
 async fn a_document_restored_elsewhere_is_not_deleted_by_a_delete_already_queued() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -408,7 +408,7 @@ async fn a_document_restored_elsewhere_is_not_deleted_by_a_delete_already_queued
 
 #[tokio::test]
 async fn a_folder_made_offline_is_created_once_and_can_be_filled_first() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -424,15 +424,15 @@ async fn a_folder_made_offline_is_created_once_and_can_be_filled_first() {
     );
 
     // syncing again does not make a second one
-    let before = cloud.items().len();
+    let before = cloud.named_items().len();
     synced(&library).await;
-    assert_eq!(cloud.items().len(), before);
+    assert_eq!(cloud.named_items().len(), before);
     assert!(cloud.metadata(folder.text().as_str()).is_some());
 }
 
 #[tokio::test]
 async fn a_lost_race_recomputes_rather_than_re_sending() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("ours").text().as_str(), "ours", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -451,7 +451,7 @@ async fn a_lost_race_recomputes_rather_than_re_sending() {
 
 #[tokio::test]
 async fn giving_up_after_repeated_races_keeps_the_queue() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("ours").text().as_str(), "ours", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -473,7 +473,7 @@ async fn giving_up_after_repeated_races_keeps_the_queue() {
 
 #[tokio::test]
 async fn a_write_whose_answer_was_lost_converges_without_being_told() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("ours").text().as_str(), "ours", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -495,7 +495,7 @@ async fn a_write_whose_answer_was_lost_converges_without_being_told() {
 
 #[tokio::test]
 async fn an_earlier_rename_is_not_reported_lost_to_this_device_own_later_one() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("ours").text().as_str(), "ours", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -524,7 +524,7 @@ pub(super) fn insert_tombstone(cloud: &FakeCloud, name: &str) {
 
 #[tokio::test]
 async fn items_marked_deleted_are_not_part_of_the_library() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("real").text().as_str(), "real", Parent::Root);
     insert_tombstone(&cloud, "tombstone");
 
@@ -538,7 +538,7 @@ async fn items_marked_deleted_are_not_part_of_the_library() {
 
 #[tokio::test]
 async fn a_reading_position_is_read_and_written() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     cloud.edit_metadata(id("doc").text().as_str(), |metadata| {
         metadata.last_opened_page = Some(12);
@@ -568,7 +568,7 @@ async fn a_reading_position_is_read_and_written() {
 
 #[tokio::test]
 async fn a_body_is_stored_once_and_read_from_disk_after() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -592,7 +592,7 @@ async fn a_body_is_stored_once_and_read_from_disk_after() {
 
 #[tokio::test]
 async fn a_notebook_has_no_body_to_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "notes", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -619,7 +619,7 @@ async fn a_notebook_has_no_body_to_store() {
 
 #[tokio::test]
 async fn pruning_keeps_what_the_account_can_still_reach() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("kept").text().as_str(), "kept", b"one");
     cloud.insert_document(id("dropped").text().as_str(), "dropped", b"two");
     let library = library(&cloud);
@@ -640,7 +640,7 @@ async fn pruning_keeps_what_the_account_can_still_reach() {
 
 #[tokio::test]
 async fn a_trashed_document_keeps_its_body() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -659,7 +659,7 @@ async fn a_trashed_document_keeps_its_body() {
 
 #[tokio::test]
 async fn a_stray_document_keeps_its_body() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("shelf").text().as_str(), "shelf", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     cloud.edit_metadata(id("doc").text().as_str(), |metadata| {
@@ -682,7 +682,7 @@ async fn a_stray_document_keeps_its_body() {
 
 #[tokio::test]
 async fn purging_a_folder_with_its_contents_stops_at_a_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("box").text().as_str(), "box", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     cloud.edit_metadata(id("doc").text().as_str(), |metadata| {
@@ -714,7 +714,7 @@ async fn purging_a_folder_with_its_contents_stops_at_a_document() {
 
 #[tokio::test]
 async fn pruning_straight_after_a_restart_keeps_the_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"the pdf");
     let mut saved_state = SavedState::default();
     let blobs = MemoryStore::new();
@@ -753,7 +753,7 @@ async fn pruning_straight_after_a_restart_keeps_the_store() {
 
 #[tokio::test]
 async fn an_item_the_account_has_not_changed_is_not_read_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("still").text().as_str(), "still", Parent::Root);
     cloud.insert_item(id("changed").text().as_str(), "changed", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
@@ -824,7 +824,7 @@ pub(super) fn insert_bodies(
 #[tokio::test]
 async fn a_body_left_to_choose_is_of_the_document_s_own_type_or_else_the_other() {
     use crate::entities::DocumentKind;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let both: &[(BodyKind, &[u8])] = &[(BodyKind::Epub, b"epub"), (BodyKind::Pdf, b"pdf")];
     insert_bodies(&cloud, &id("book"), DocumentKind::Epub, both);
     insert_bodies(&cloud, &id("paper"), DocumentKind::Pdf, both);
@@ -858,7 +858,7 @@ async fn a_body_left_to_choose_is_of_the_document_s_own_type_or_else_the_other()
 #[tokio::test]
 async fn a_document_keeps_both_its_epub_and_the_pdf_rendered_from_it() {
     use super::BodyKind;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("doc");
     insert_rendered_epub(&cloud, &doc);
     let blobs = MemoryStore::new();
@@ -901,7 +901,7 @@ async fn a_document_keeps_both_its_epub_and_the_pdf_rendered_from_it() {
 #[tokio::test]
 async fn a_document_lists_its_files_and_what_of_them_is_held_here() {
     use super::BodyKind;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("doc");
     insert_rendered_epub(&cloud, &doc);
     let library = library(&cloud);
@@ -934,7 +934,7 @@ async fn a_document_lists_its_files_and_what_of_them_is_held_here() {
 
 #[tokio::test]
 async fn any_file_an_item_lists_is_read_and_held_after() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("doc");
     cloud.insert_document(doc.text().as_str(), "a book", b"the pdf");
     let pagedata = FileName::Role(FileRole::PageData);
@@ -985,7 +985,7 @@ async fn any_file_an_item_lists_is_read_and_held_after() {
 
 #[tokio::test]
 async fn pruning_keeps_every_file_an_item_lists() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("doc");
     cloud.insert_document(doc.text().as_str(), "a book", b"the pdf");
     let pagedata = FileName::Role(FileRole::PageData);
@@ -1037,7 +1037,7 @@ async fn a_document_carries_its_content_as_the_account_wrote_it() {
             document.line_height(),
         )
     }
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -1082,7 +1082,7 @@ async fn a_document_carries_its_content_as_the_account_wrote_it() {
 
 #[tokio::test]
 async fn pruning_before_any_sync_keeps_the_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let blobs = MemoryStore::new();
     blobs.put_now(
         crate::entities::FileHash::of(b"held"),
@@ -1102,7 +1102,7 @@ async fn pruning_before_any_sync_keeps_the_store() {
 
 #[tokio::test]
 async fn a_queued_edit_survives_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let mut saved_state = SavedState::default();
     {
@@ -1142,7 +1142,7 @@ async fn a_queued_edit_survives_a_restart() {
 
 #[tokio::test]
 async fn a_restart_from_a_snapshot_starts_warm() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let mut saved_state = SavedState::default();
     {
@@ -1175,7 +1175,7 @@ async fn a_restart_from_a_snapshot_starts_warm() {
 
 #[tokio::test]
 async fn saved_state_of_another_version_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let folder = library.root().create_folder("queued").id();
     compacted_now(&library);
@@ -1213,7 +1213,7 @@ async fn saved_state_of_another_version_is_refused() {
 
 #[tokio::test]
 async fn a_write_leaves_the_writer_holding_what_it_wrote() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -1256,7 +1256,7 @@ async fn a_write_leaves_the_writer_holding_what_it_wrote() {
 
 #[tokio::test]
 async fn syncs_that_wait_behind_one_pass_share_the_next() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
 
@@ -1278,7 +1278,7 @@ async fn syncs_that_wait_behind_one_pass_share_the_next() {
 
 #[tokio::test]
 async fn a_sync_behind_a_pass_that_read_the_root_earlier_reads_it_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
 
@@ -1306,7 +1306,7 @@ async fn a_sync_behind_a_pass_that_read_the_root_earlier_reads_it_again() {
 
 #[tokio::test]
 async fn a_caller_that_waited_still_sends_what_was_queued_meanwhile() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("first").text().as_str(), "first", Parent::Root);
     cloud.insert_item(id("second").text().as_str(), "second", Parent::Root);
     let library = library(&cloud);
@@ -1337,7 +1337,7 @@ async fn a_caller_that_waited_still_sends_what_was_queued_meanwhile() {
 
 #[tokio::test]
 async fn progress_reports_every_item_and_reaches_the_total() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     for index in 0..5 {
         cloud.insert_item(
             id(&format!("f{index}")).text().as_str(),
@@ -1376,7 +1376,7 @@ async fn progress_reports_every_item_and_reaches_the_total() {
 
 #[tokio::test]
 async fn a_second_sync_of_an_unchanged_account_discovers_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("one").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -1405,7 +1405,7 @@ async fn a_second_sync_of_an_unchanged_account_discovers_nothing() {
 
 #[tokio::test]
 async fn the_library_fills_while_the_fetch_is_still_running() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     for index in 0..300 {
         cloud.insert_item(
             id(&format!("g{index}")).text().as_str(),
@@ -1442,7 +1442,7 @@ async fn the_library_fills_while_the_fetch_is_still_running() {
 
 #[tokio::test]
 async fn a_transport_failure_leaves_the_library_untouched() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -1471,7 +1471,7 @@ async fn a_transport_failure_leaves_the_library_untouched() {
 
 #[tokio::test]
 async fn an_item_the_account_dropped_leaves_the_library() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doomed").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -1486,7 +1486,7 @@ async fn an_item_the_account_dropped_leaves_the_library() {
 
 #[tokio::test]
 async fn undoing_a_trash_immediately_is_not_swallowed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -1509,7 +1509,7 @@ async fn undoing_a_trash_immediately_is_not_swallowed() {
 /// no interleaving of local and remote edits leaves an item under a folder that is not there
 #[tokio::test]
 async fn a_dangling_parent_the_account_already_had_is_shown_stray_and_left_alone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "one", Parent::Root);
     let elsewhere = ItemId::parse("dddddddd-dddd-4ddd-8ddd-dddddddddddd").unwrap();
     cloud.edit_metadata(id("doc").text().as_str(), |metadata| {
@@ -1532,7 +1532,7 @@ async fn a_dangling_parent_the_account_already_had_is_shown_stray_and_left_alone
 
 #[tokio::test]
 async fn an_offline_edit_to_a_folder_made_offline_needs_no_network_at_all() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let folder = library.root().create_folder("offline").id();
     library.rename(folder, "renamed offline").unwrap();
@@ -1551,7 +1551,7 @@ async fn an_offline_edit_to_a_folder_made_offline_needs_no_network_at_all() {
 
 #[tokio::test]
 async fn a_starred_item_stays_starred_through_a_first_sync() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "one", Parent::Root);
     cloud.edit_metadata(id("doc").text().as_str(), |metadata| {
         metadata.starred = true;
@@ -1568,7 +1568,7 @@ async fn a_starred_item_stays_starred_through_a_first_sync() {
 
 #[tokio::test]
 async fn a_folder_starred_before_it_was_ever_sent_arrives_starred() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let folder = library.root().create_folder("offline").id();
     library.star(folder, true).unwrap();
@@ -1578,12 +1578,12 @@ async fn a_folder_starred_before_it_was_ever_sent_arrives_starred() {
 
 #[tokio::test]
 async fn an_unreadable_item_is_skipped_rather_than_failing_the_sync() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "fine", Parent::Root);
     cloud.insert_document(id("no content").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("no content").text().as_str(), ".content");
+    cloud.remove_file_ending(id("no content").text().as_str(), ".content");
     cloud.insert_document(id("no metadata").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("no metadata").text().as_str(), ".metadata");
+    cloud.remove_file_ending(id("no metadata").text().as_str(), ".metadata");
 
     let library = library(&cloud);
     let outcome = library.sync(&crate::library::SyncOptions::default()).await;
@@ -1612,14 +1612,14 @@ async fn an_unreadable_item_is_skipped_rather_than_failing_the_sync() {
 
 #[tokio::test]
 async fn an_item_that_stops_reading_shows_as_it_was_last_read_flagged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("book").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
     cloud.edit_metadata(id("book").text().as_str(), |metadata| {
         metadata.name = "renamed".to_owned();
     });
-    cloud.remove_file(id("book").text().as_str(), ".content");
+    cloud.remove_file_ending(id("book").text().as_str(), ".content");
 
     let outcome = synced(&library).await;
     assert_eq!(outcome.report().skipped(), [id("book")]);
@@ -1631,9 +1631,9 @@ async fn an_item_that_stops_reading_shows_as_it_was_last_read_flagged() {
 
 #[tokio::test]
 async fn an_item_never_read_shows_what_its_metadata_says_now() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("book").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("book").text().as_str(), ".content");
+    cloud.remove_file_ending(id("book").text().as_str(), ".content");
     let library = library(&cloud);
     synced(&library).await;
     assert_eq!(library.document(id("book")).unwrap().name(), "a book");
@@ -1650,7 +1650,7 @@ async fn an_item_never_read_shows_what_its_metadata_says_now() {
 #[tokio::test]
 async fn a_document_whose_page_id_is_not_a_uuid_is_skipped_and_its_content_says_why() {
     use std::error::Error as _;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "fine", Parent::Root);
     cloud.insert_document(id("odd").text().as_str(), "a book", b"pdf");
     cloud.edit_content(id("odd").text().as_str(), |content| {
@@ -1689,7 +1689,7 @@ async fn a_document_whose_page_id_is_not_a_uuid_is_skipped_and_its_content_says_
 
 #[tokio::test]
 async fn a_tag_added_on_the_tablet_reaches_an_item_already_known() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -1711,14 +1711,14 @@ async fn a_tag_added_on_the_tablet_reaches_an_item_already_known() {
 
 #[tokio::test]
 async fn an_item_skipped_on_a_push_is_still_reported() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "fine", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
 
     library.rename(id("folder"), "renamed").unwrap();
     cloud.insert_document(id("broken").text().as_str(), "a book", b"pdf");
-    cloud.remove_file(id("broken").text().as_str(), ".content");
+    cloud.remove_file_ending(id("broken").text().as_str(), ".content");
     let SyncOutcome::Synced { sent, report, .. } = synced(&library).await else {
         panic!("expected the rename to be sent");
     };
@@ -1728,7 +1728,7 @@ async fn an_item_skipped_on_a_push_is_still_reported() {
 
 #[tokio::test]
 async fn emptying_the_trash_takes_what_is_in_it_out_of_the_account() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("kept").text().as_str(), "kept", Parent::Root);
     cloud.insert_document(id("binned").text().as_str(), "binned", b"pdf");
     let library = library(&cloud);
@@ -1752,7 +1752,7 @@ async fn emptying_the_trash_takes_what_is_in_it_out_of_the_account() {
 
 #[tokio::test]
 async fn a_folder_in_the_trash_takes_its_contents_with_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     cloud.insert_item(id("inside").text().as_str(), "inside", Parent::Root);
     let library = library(&cloud);
@@ -1772,7 +1772,7 @@ async fn a_folder_in_the_trash_takes_its_contents_with_it() {
 
 #[tokio::test]
 async fn a_purge_removes_an_item_outside_the_trash_and_refuses_an_unknown_one() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("kept").text().as_str(), "kept", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -1823,7 +1823,7 @@ fn nested(cloud: &FakeCloud) {
 
 #[tokio::test]
 async fn a_purge_of_a_folder_leaves_what_is_inside_stray() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -1849,7 +1849,7 @@ async fn a_purge_of_a_folder_leaves_what_is_inside_stray() {
 
 #[tokio::test]
 async fn a_purge_all_purges_a_nested_folder() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     cloud.insert_item(id("aside").text().as_str(), "aside", Parent::Root);
     let library = library(&cloud);
@@ -1868,7 +1868,7 @@ async fn a_purge_all_purges_a_nested_folder() {
 
 #[tokio::test]
 async fn a_purge_all_keeps_an_item_another_device_moved_out_before_the_send() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -1896,7 +1896,7 @@ async fn a_purge_all_keeps_an_item_another_device_moved_out_before_the_send() {
 
 #[tokio::test]
 async fn a_purge_all_keeps_an_item_another_device_moved_under_a_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     cloud.insert_document(id("book").text().as_str(), "book", b"pdf");
     cloud.edit_metadata(id("book").text().as_str(), |metadata| {
@@ -1925,7 +1925,7 @@ async fn a_purge_all_keeps_an_item_another_device_moved_under_a_document() {
 
 #[tokio::test]
 async fn a_purge_all_keeps_an_item_whose_folder_another_device_purged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -1947,7 +1947,7 @@ async fn a_purge_all_keeps_an_item_whose_folder_another_device_purged() {
 
 #[tokio::test]
 async fn a_trash_purge_keeps_an_item_whose_folder_another_device_purged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("binned").text().as_str(), "binned", Parent::Trash);
     cloud.insert_item(
         id("doc").text().as_str(),
@@ -1973,7 +1973,7 @@ async fn a_trash_purge_keeps_an_item_whose_folder_another_device_purged() {
 
 #[tokio::test]
 async fn a_purge_of_trashed_items_takes_exactly_them_in_one_write() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("binned").text().as_str(), "binned", Parent::Trash);
     cloud.insert_item(
         id("inside").text().as_str(),
@@ -2014,7 +2014,7 @@ async fn a_purge_of_trashed_items_takes_exactly_them_in_one_write() {
 
 #[tokio::test]
 async fn a_purge_all_does_not_purge_an_item_another_device_moved_in() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     nested(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -2030,7 +2030,7 @@ async fn a_purge_all_does_not_purge_an_item_another_device_moved_in() {
 
 #[tokio::test]
 async fn a_purge_all_ends_in_a_parent_cycle() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Folder(id("b")));
     cloud.insert_item(id("b").text().as_str(), "b", Parent::Folder(id("a")));
     cloud.insert_item(id("c").text().as_str(), "c", Parent::Folder(id("a")));
@@ -2039,12 +2039,12 @@ async fn a_purge_all_ends_in_a_parent_cycle() {
 
     library.purge_all(id("a")).unwrap();
     synced(&library).await;
-    assert!(cloud.items().is_empty(), "the cycle is taken along");
+    assert!(cloud.named_items().is_empty(), "the cycle is taken along");
 }
 
 #[tokio::test]
 async fn a_folder_emptied_in_the_same_push_still_goes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     cloud.insert_item(id("doc").text().as_str(), "doc", Parent::Root);
     let library = library(&cloud);
@@ -2068,7 +2068,7 @@ async fn a_folder_emptied_in_the_same_push_still_goes() {
 
 #[tokio::test]
 async fn a_delete_writes_down_the_root_it_replaced() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("binned").text().as_str(), "binned", Parent::Trash);
     cloud.insert_item(id("kept").text().as_str(), "kept", Parent::Root);
     let library = library(&cloud);
@@ -2090,7 +2090,7 @@ async fn a_delete_writes_down_the_root_it_replaced() {
 
 #[tokio::test]
 async fn signing_out_empties_the_store() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     for index in 0..4 {
         cloud.insert_document(id(&format!("d{index}")).text().as_str(), "a book", b"pdf");
     }
@@ -2116,7 +2116,7 @@ async fn signing_out_empties_the_store() {
 
 #[tokio::test]
 async fn a_shared_library_signs_out_once_nothing_else_holds_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let blobs = MemoryStore::new();
     let shared = std::sync::Arc::new(reopen(
@@ -2139,7 +2139,7 @@ async fn a_shared_library_signs_out_once_nothing_else_holds_it() {
 
 #[tokio::test]
 async fn files_read_through_the_client_write_nothing_after_signing_out() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let listed = cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = reopen(
         &cloud,
@@ -2177,7 +2177,7 @@ async fn files_read_through_the_client_write_nothing_after_signing_out() {
 
 #[tokio::test]
 async fn a_read_in_flight_at_sign_out_is_not_kept_for_later_reads() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let listed = cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = reopen(
         &cloud,
@@ -2209,7 +2209,7 @@ async fn a_read_in_flight_at_sign_out_is_not_kept_for_later_reads() {
 
 #[tokio::test]
 async fn a_folder_cannot_be_moved_inside_itself() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("outer").text().as_str(), "outer", Parent::Root);
     cloud.insert_item(id("inner").text().as_str(), "inner", Parent::Root);
     let library = library(&cloud);
@@ -2238,7 +2238,7 @@ async fn a_folder_cannot_be_moved_inside_itself() {
 
 #[tokio::test]
 async fn an_undo_restores_into_a_folder_unless_it_is_in_the_trash() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     cloud.insert_item(id("binned").text().as_str(), "binned", Parent::Trash);
     cloud.insert_item(id("doc").text().as_str(), "doc", Parent::Trash);
@@ -2266,7 +2266,7 @@ async fn an_undo_restores_into_a_folder_unless_it_is_in_the_trash() {
 
 #[tokio::test]
 async fn a_sync_somebody_asked_for_runs_its_own_pass() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
 
@@ -2284,7 +2284,7 @@ async fn a_sync_somebody_asked_for_runs_its_own_pass() {
 
 #[tokio::test]
 async fn a_page_turn_moves_a_document_up_without_touching_its_name() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -2330,7 +2330,7 @@ fn loaded_from(
     device: &str,
     saved: SavedState,
 ) -> Result<Library<TestEnv>, super::LoadFailed<TestEnv>> {
-    let env = TestEnv::new(FakeCloud::new())
+    let env = TestEnv::new(FakeCloud::default())
         .with_state(std::sync::Arc::new(crate::fake::TestState::holding(saved)));
     let client = crate::fake::from_session(env, crate::fake::session_of(device), &options());
     Library::load(client, &LibraryOptions::default())
@@ -2356,7 +2356,7 @@ async fn state_saved_under_another_device_is_cleared_and_the_library_starts_empt
     let blob =
         crate::platform::Blob::new(crate::FileHash::of(b"kept"), Bytes::from_static(b"kept"));
     held.put(&[blob]).await.unwrap();
-    let env = TestEnv::with_store(FakeCloud::new(), held).with_state(state_holding(&log_only));
+    let env = TestEnv::with_store(FakeCloud::default(), held).with_state(state_holding(&log_only));
     let client = crate::fake::from_session(env, crate::fake::session_of("a-device"), &options());
     let fresh = Library::load(client, &LibraryOptions::default())
         .await
@@ -2387,7 +2387,7 @@ async fn a_load_that_cannot_clear_another_devices_state_gives_the_client_back() 
     library.save().await.unwrap();
     let state = state_holding(&saved_by(&library));
     state.fail_writes(true);
-    let env = TestEnv::new(FakeCloud::new()).with_state(state);
+    let env = TestEnv::new(FakeCloud::default()).with_state(state);
     let client = crate::fake::from_session(env, crate::fake::session_of("a-device"), &options());
     let failed = Library::load(client, &LibraryOptions::default())
         .await
@@ -2425,7 +2425,7 @@ fn a_log_that_does_not_start_with_its_device_is_refused() {
 
 #[tokio::test]
 async fn a_library_saves_itself_and_loads_from_what_it_saved() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let _saved_state = SavedState::default();
     let library = busy_library(&cloud).await;
     let reopen = |saved: SavedState| {
@@ -2452,7 +2452,7 @@ async fn a_library_saves_itself_and_loads_from_what_it_saved() {
 
 #[tokio::test]
 async fn a_saved_library_loads_offline_into_a_client_of_a_device_token() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "notes", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2478,7 +2478,7 @@ async fn a_saved_library_loads_offline_into_a_client_of_a_device_token() {
 
 #[tokio::test]
 async fn a_sync_saves_before_it_sends_and_after_it_lands() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2502,7 +2502,7 @@ async fn a_sync_saves_before_it_sends_and_after_it_lands() {
 
 #[tokio::test]
 async fn an_edit_that_cannot_be_saved_is_not_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2545,7 +2545,7 @@ async fn an_edit_that_cannot_be_saved_is_not_sent() {
 
 #[tokio::test]
 async fn a_sync_replaces_a_long_log_with_a_snapshot() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2571,7 +2571,7 @@ async fn a_sync_replaces_a_long_log_with_a_snapshot() {
 
 #[tokio::test]
 async fn a_save_that_cannot_add_records_saves_a_snapshot_instead() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2599,7 +2599,7 @@ async fn a_save_that_cannot_add_records_saves_a_snapshot_instead() {
 
 #[tokio::test]
 async fn a_failed_sync_still_replaces_a_long_log_with_a_snapshot() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2640,7 +2640,7 @@ fn a_load_that_cannot_read_the_state_and_a_sync_that_cannot_save_say_so() {
 
 #[tokio::test]
 async fn a_sync_saves_what_it_changed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
     assert!(!library.has_unsaved(), "a new library has nothing to save");
@@ -2656,7 +2656,7 @@ async fn a_sync_saves_what_it_changed() {
 
 #[tokio::test]
 async fn a_crash_after_saving_loses_nothing_that_was_saved() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = busy_library(&cloud).await;
     let saved_state = saved_now(&library);
     let saved_tree = library.tree();
@@ -2686,7 +2686,7 @@ async fn a_crash_after_saving_loses_nothing_that_was_saved() {
 
 #[tokio::test]
 async fn a_snapshot_and_the_log_after_it_rebuild_the_same_library() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = busy_library(&cloud).await;
     let mut saved_state = saved_now(&library);
     assert_same_library(
@@ -2722,7 +2722,7 @@ async fn a_snapshot_and_the_log_after_it_rebuild_the_same_library() {
 
 #[tokio::test]
 async fn entries_a_snapshot_covers_are_skipped_however_they_arrive() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = busy_library(&cloud).await;
     let before = saved_now(&library);
     library.rename(id("folder"), "covered").unwrap();
@@ -2749,7 +2749,7 @@ async fn entries_a_snapshot_covers_are_skipped_however_they_arrive() {
 
 #[tokio::test]
 async fn a_log_with_a_hole_in_it_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = busy_library(&cloud).await;
     let mut records = saved_now(&library).records().to_vec();
     records.remove(1);
@@ -2767,7 +2767,7 @@ async fn a_log_with_a_hole_in_it_is_refused() {
 /// an edit made after a restart in the same millisecond as one before it must be later
 #[tokio::test]
 async fn a_stamp_after_a_restart_still_beats_one_from_before() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     let mut saved_state = SavedState::default();
     {
@@ -2806,7 +2806,7 @@ async fn a_stamp_after_a_restart_still_beats_one_from_before() {
 /// a stamp is later than anything this device has read from the account (docs/crdt.md §4)
 #[tokio::test]
 async fn a_local_edit_is_stamped_after_anything_the_account_showed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "before", Parent::Root);
     cloud.edit_metadata(id("folder").text().as_str(), |metadata| {
         metadata.last_modified = 99_000_000_000_000;
@@ -2851,7 +2851,7 @@ async fn a_local_edit_is_stamped_after_anything_the_account_showed() {
 /// a tablet edit stamped earlier than our last edit to that field still becomes the base
 #[tokio::test]
 async fn a_tablet_edit_stamped_before_ours_still_becomes_the_base() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2878,7 +2878,7 @@ async fn a_tablet_edit_stamped_before_ours_still_becomes_the_base() {
 
 #[tokio::test]
 async fn a_queued_edit_the_account_overrules_is_reported_lost() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2906,7 +2906,7 @@ async fn a_queued_edit_the_account_overrules_is_reported_lost() {
 
 #[tokio::test]
 async fn a_queued_edit_to_a_field_the_account_left_alone_survives_a_newer_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "before", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -2927,7 +2927,7 @@ async fn a_queued_edit_to_a_field_the_account_left_alone_survives_a_newer_item()
 /// a parent cycle is shown stray, and is not repaired (docs/crdt.md §5.3)
 #[tokio::test]
 async fn a_cycle_is_shown_stray_rather_than_repaired() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Root);
     cloud.insert_item(id("b").text().as_str(), "b", Parent::Root);
     cloud.insert_item(id("inside").text().as_str(), "inside", Parent::Root);
@@ -2985,7 +2985,7 @@ async fn a_cycle_is_shown_stray_rather_than_repaired() {
 /// trashing and then purging offline must not read as a delete of an item restored elsewhere
 #[tokio::test]
 async fn trashing_and_emptying_the_trash_offline_deletes_the_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
     synced(&library).await;
@@ -3005,7 +3005,7 @@ async fn trashing_and_emptying_the_trash_offline_deletes_the_item() {
 /// a reading position set on a folder before it was sent must reach the account
 #[tokio::test]
 async fn a_folder_made_here_is_sent_with_everything_set_on_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let made = library.root().create_folder("made").id();
     library.set_last_opened_page(made, 6).unwrap();
@@ -3019,7 +3019,7 @@ async fn a_folder_made_here_is_sent_with_everything_set_on_it() {
 /// a folder made, trashed and purged offline, with the folder it was made in
 #[tokio::test]
 async fn a_folder_made_trashed_and_purged_offline_never_reaches_the_account() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("f0").text().as_str(), "f0", Parent::Root);
     cloud.insert_document(id("d0").text().as_str(), "d0", b"one");
     let library = library(&cloud);
@@ -3095,7 +3095,7 @@ fn every_sync_error_renders_its_message() {
 
 #[tokio::test]
 async fn a_push_never_dates_an_item_before_the_accounts_last_write_to_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("doc").text().as_str(), "doc", Parent::Root);
     cloud.insert_item(id("box").text().as_str(), "box", Parent::Root);
     let renamer = library(&cloud);
@@ -3137,7 +3137,7 @@ async fn a_push_never_dates_an_item_before_the_accounts_last_write_to_it() {
 /// the library's futures are `Send` when the platform's are
 #[test]
 fn every_library_future_is_send_over_a_send_transport() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let item = id("item");
     assert_send(&library.sync(&crate::library::SyncOptions::default()));
@@ -3260,7 +3260,7 @@ fn a_native_library_yields_futures_that_can_be_spawned() {
 
 #[tokio::test]
 async fn the_library_version_moves_on_every_change_and_says_what_changed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     cloud.insert_item(id("other").text().as_str(), "two", Parent::Root);
     let library = library(&cloud);
@@ -3318,7 +3318,7 @@ async fn the_library_version_moves_on_every_change_and_says_what_changed() {
 
 #[tokio::test]
 async fn a_delta_carries_each_changed_item_with_its_files_and_place() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "box", Parent::Root);
     cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
     let library = library(&cloud);
@@ -3372,7 +3372,7 @@ async fn a_delta_carries_each_changed_item_with_its_files_and_place() {
 
 #[tokio::test]
 async fn a_failed_sync_is_in_the_status_until_one_succeeds() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     cloud.fail_requests(1);
@@ -3391,7 +3391,7 @@ async fn a_failed_sync_is_in_the_status_until_one_succeeds() {
 
 #[tokio::test]
 async fn a_sync_reports_each_file_it_sends() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -3438,7 +3438,7 @@ mod until_sent;
 
 #[tokio::test]
 async fn a_version_the_library_has_not_reached_says_nothing_of_what_changed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -3450,7 +3450,7 @@ async fn a_version_the_library_has_not_reached_says_nothing_of_what_changed() {
 
 #[tokio::test]
 async fn a_caller_that_waited_out_a_sync_that_failed_runs_its_own() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "one", Parent::Root);
     let library = library(&cloud);
 
@@ -3485,7 +3485,7 @@ async fn waiting_for_a_version_is_woken_once_however_often_it_is_polled() {
         }
     }
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     let counted = std::sync::Arc::new(Counting(AtomicUsize::new(0)));
     let waker = std::sync::Arc::clone(&counted).into();
@@ -3514,7 +3514,7 @@ fn sync_entries(entries: &[Vec<u8>]) -> usize {
 
 #[tokio::test]
 async fn a_sync_with_nothing_to_say_writes_no_log_entry_and_one_with_something_writes_one() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     cloud.insert_item(id("other").text().as_str(), "other", Parent::Root);
     let mut saved_state = SavedState::default();
@@ -3567,7 +3567,7 @@ async fn a_sync_with_nothing_to_say_writes_no_log_entry_and_one_with_something_w
 
 #[tokio::test]
 async fn a_sync_that_fails_after_taking_the_account_in_still_writes_what_it_took_in() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let mut saved_state = SavedState::default();
     let library = reopen(
@@ -3600,7 +3600,7 @@ async fn a_sync_that_fails_after_taking_the_account_in_still_writes_what_it_took
 
 #[tokio::test]
 async fn only_the_newest_replaced_roots_are_kept() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let rounds = super::ledger::ROOT_HISTORY_KEPT + 3;
@@ -3655,7 +3655,7 @@ impl Store for Counted {
 
 #[tokio::test]
 async fn a_store_gets_no_more_blobs_in_a_call_than_its_platform_says_it_takes() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = empty_as(
         crate::fake::from_session(
             TestEnv::with_store(cloud.clone(), Counted::default()).with_max_batch(100),
@@ -3688,7 +3688,7 @@ async fn a_store_gets_no_more_blobs_in_a_call_than_its_platform_says_it_takes() 
 
 #[tokio::test]
 async fn every_caller_of_a_store_call_that_fails_gets_the_stores_error() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = empty_as(
         crate::fake::from_session(
             TestEnv::with_store(cloud.clone(), FaultyStore::broken()).with_max_batch(100),

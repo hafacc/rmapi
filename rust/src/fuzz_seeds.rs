@@ -290,7 +290,7 @@ fn notification_seeds() {
 
 #[expect(clippy::too_many_lines, reason = "one scenario, start to end")]
 async fn sync_seeds() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let page = drawable();
     let layer = layer_of(&page);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);

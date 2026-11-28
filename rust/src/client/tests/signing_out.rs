@@ -17,21 +17,21 @@ async fn connected(cloud: &FakeCloud) -> Client<TestEnv> {
 
 #[tokio::test]
 async fn a_session_set_after_signing_out_is_ignored() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     api.refresh().await.unwrap();
     api.sign_out();
-    let before = cloud.traffic().crossings;
+    let before = cloud.calls().crossings;
 
     assert!(api.set_session(given_session()).is_ok());
     let error = api.refresh().await.unwrap_err();
     assert!(error.is_unauthorized(), "{error:?}");
-    assert_eq!(cloud.traffic().crossings, before);
+    assert_eq!(cloud.calls().crossings, before);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_renewal_due_when_signing_out_fails_unauthorized_without_a_fetch() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = connected(&cloud).await;
     cloud.expire_session(SESSION);
     cloud.pace(Duration::from_millis(10), Duration::ZERO);
@@ -50,23 +50,23 @@ async fn a_renewal_due_when_signing_out_fails_unauthorized_without_a_fetch() {
 
 #[tokio::test]
 async fn a_push_with_no_edits_after_signing_out_succeeds_and_sends_nothing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
     let mut content = api.content(document).await.unwrap();
     api.sign_out();
-    let before = cloud.traffic().crossings;
+    let before = cloud.calls().crossings;
 
     assert_eq!(
         content.push(crate::OnConflict::Fail).await.unwrap(),
         document
     );
-    assert_eq!(cloud.traffic().crossings, before);
+    assert_eq!(cloud.calls().crossings, before);
 }
 
 #[tokio::test]
 async fn signing_out_forgets_the_root_and_the_indexes_held() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, _) = document_with_a_page(&api).await;
     api.page_order(document, &api.raw().item_index(document).await.unwrap())

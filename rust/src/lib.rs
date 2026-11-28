@@ -279,6 +279,8 @@ mod poison;
 pub mod raw;
 #[cfg(test)]
 mod test_support;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 #[cfg(feature = "bindings")]
 pub mod views;
 

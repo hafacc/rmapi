@@ -392,7 +392,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_archive_compresses_every_file_but_the_pdf() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let id = crate::fake::id("compressed");
         let hash = cloud.insert_document(&id.text(), "compressed", b"pdf bytes");
         let archive = client(&cloud)
@@ -423,7 +423,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_item_whose_index_lists_a_file_twice_cannot_be_zipped() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let id = crate::fake::id("twice");
         cloud.insert_document(&id.text(), "twice", b"pdf bytes");
         let lines = cloud.item_lines(&id.text());
@@ -439,7 +439,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_archive_from_a_folder_this_account_lacks_is_refused() {
-        let source = FakeCloud::new();
+        let source = FakeCloud::default();
         let api = client(&source);
         let folder = api.create_folder("box", Destination::Root).await.unwrap();
         let inside = api
@@ -456,7 +456,7 @@ mod tests {
             .unwrap();
         let archive = api.document_archive(inside).await.unwrap();
 
-        let target = FakeCloud::new();
+        let target = FakeCloud::default();
         let restore = client(&target);
         let error = restore
             .create_document_from_archive(&archive, &ArchiveOptions::default())
@@ -480,7 +480,7 @@ mod tests {
             .unwrap();
         assert!(target.has_no_dangling_parents());
 
-        let other = FakeCloud::new();
+        let other = FakeCloud::default();
         other.insert_document(&folder.id().text(), "not a folder", b"pdf");
         let error = client(&other)
             .create_document_from_archive(&archive, &ArchiveOptions::default())
@@ -494,7 +494,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_archive_restores_as_a_copy_under_a_new_id() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let folder = api.create_folder("box", Destination::Root).await.unwrap();
         let original = api
@@ -552,7 +552,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_deflated_archive_as_rmapi_kt_writes_it_restores_to_the_root_from_the_trash() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let metadata = crate::files::Metadata::new_item_at(
             "kept",
@@ -585,7 +585,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_archive_of_a_folder_or_template_is_refused() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let old = crate::fake::id("old");
         for kind in [
@@ -615,7 +615,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_archive_that_unpacks_past_the_limit_is_refused() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let metadata = crate::files::Metadata::new_item_at(
             "big",
@@ -688,7 +688,7 @@ mod tests {
         reason = "each case pairs an archive's bytes with a check of its error"
     )]
     async fn an_archive_that_is_not_a_document_is_refused() {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let api = client(&cloud);
         let injected = format!("old.a:0:0\n{}:0:old.pdf:0:5", "0".repeat(64));
         let refusals: [(Vec<u8>, fn(&ArchiveError) -> bool); 8] = [

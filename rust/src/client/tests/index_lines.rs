@@ -122,7 +122,7 @@ async fn every_edit_of_an_item_keeps_the_index_lines_the_client_has_no_name_for(
 async fn a_page_put_keeps_the_index_lines_the_client_has_no_name_for() {
     use crate::files::page::DeviceModel;
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (made, page) = document_with_a_page(&api).await;
     let unknown = Unknown::insert(&cloud, &made);

@@ -32,7 +32,7 @@ fn shown(content: &Content) -> Vec<PageId> {
 
 #[tokio::test]
 async fn page_list_edits_show_at_once_and_land_in_the_account() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -90,7 +90,7 @@ async fn page_list_edits_show_at_once_and_land_in_the_account() {
 
 #[tokio::test]
 async fn a_field_both_sides_changed_keeps_the_later_and_is_reported() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -124,7 +124,7 @@ async fn a_field_both_sides_changed_keeps_the_later_and_is_reported() {
 
 #[tokio::test]
 async fn a_page_the_account_lost_skips_its_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let page = b"a page the account lost".to_vec();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(page.clone()))]);
     let whole = insert_notebook(&cloud, "whole", &[("p0", None)]);
@@ -145,7 +145,7 @@ async fn a_page_the_account_lost_skips_its_document() {
 
 #[tokio::test]
 async fn page_list_edits_wait_while_the_account_copy_cannot_be_read() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -183,7 +183,7 @@ async fn page_list_edits_wait_while_the_account_copy_cannot_be_read() {
 
 #[tokio::test]
 async fn page_list_edits_to_a_document_the_account_deleted_put_it_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -206,7 +206,7 @@ async fn page_list_edits_to_a_document_the_account_deleted_put_it_back() {
 
 #[tokio::test]
 async fn edits_to_a_document_that_cannot_be_put_back_are_kept_and_reported() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let pagedata = b"Blank\n".to_vec();
     cloud.put_file(
@@ -246,7 +246,7 @@ async fn edits_to_a_document_that_cannot_be_put_back_are_kept_and_reported() {
 
 #[tokio::test]
 async fn a_folder_is_not_a_document() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -263,7 +263,7 @@ async fn a_folder_is_not_a_document() {
 
 #[tokio::test]
 async fn content_edits_survive_a_restart_from_the_log_or_a_snapshot() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let blobs = MemoryStore::new();
     let mut saved_state = SavedState::default();
@@ -321,7 +321,7 @@ async fn content_edits_survive_a_restart_from_the_log_or_a_snapshot() {
 
 #[tokio::test]
 async fn syncing_until_sent_asks_for_unsaved_document_edits_to_be_saved_first() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let saved_state = SavedState::default();
     let library = reopen(
@@ -354,7 +354,7 @@ async fn syncing_until_sent_asks_for_unsaved_document_edits_to_be_saved_first() 
 
 #[tokio::test]
 async fn edits_whose_last_merged_copy_the_store_lost_are_kept_rather_than_failing_the_sync() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let store = MemoryStore::new();
@@ -435,7 +435,7 @@ fn an_edit_after_an_interrupted_fetch_is_made() {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let cloud = FakeCloud::new();
+            let cloud = FakeCloud::default();
             // distinct pages as well as names, so the two reads share no request
             let one = insert_notebook(&cloud, "one", &[("p0", None)]);
             let two = insert_notebook(&cloud, "two", &[("p1", None)]);

@@ -88,7 +88,7 @@ async fn put_merging<'client>(
 
 #[tokio::test]
 async fn a_page_is_fetched_drawn_and_typed_on_and_put_and_another_client_reads_the_same() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = named_client(&cloud, 7, "laptop", "notes");
     let (document, id) = document_with_a_page(&api).await;
 
@@ -124,7 +124,7 @@ async fn a_page_is_fetched_drawn_and_typed_on_and_put_and_another_client_reads_t
 
 #[tokio::test]
 async fn a_put_of_a_document_another_client_changed_is_refused_and_lands_once_merged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ours = named_client(&cloud, 7, "laptop", "notes");
     let theirs = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&ours).await;
@@ -175,7 +175,7 @@ async fn a_put_of_a_document_another_client_changed_is_refused_and_lands_once_me
 
 #[tokio::test]
 async fn a_stroke_keeps_its_id_through_a_merge_a_put_and_a_read_by_another_client() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ours = named_client(&cloud, 7, "laptop", "notes");
     let theirs = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&ours).await;
@@ -208,7 +208,7 @@ async fn a_stroke_keeps_its_id_through_a_merge_a_put_and_a_read_by_another_clien
 
 #[tokio::test]
 async fn a_put_of_a_document_that_changed_elsewhere_than_the_page_is_refused_too() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, id) = document_with_a_page(&api).await;
     let mut page = api.blank_page(document, id, MODEL).unwrap();
@@ -242,7 +242,7 @@ async fn a_put_of_a_document_that_changed_elsewhere_than_the_page_is_refused_too
 
 #[tokio::test]
 async fn a_put_of_a_document_the_account_no_longer_lists_is_not_found() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, id) = document_with_a_page(&api).await;
     let page = Page::blank(MODEL);
@@ -254,7 +254,7 @@ async fn a_put_of_a_document_the_account_no_longer_lists_is_not_found() {
 
 #[tokio::test]
 async fn two_pages_that_cannot_be_merged_say_which_side_and_why() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let mut legacy = format!("{:43}", "reMarkable .lines file, version=5").into_bytes();
     legacy.extend(0u32.to_le_bytes());
@@ -277,7 +277,7 @@ async fn two_pages_that_cannot_be_merged_say_which_side_and_why() {
 
 #[tokio::test]
 async fn a_page_the_client_holds_is_refused_until_its_copy_is_dropped() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, id) = document_with_a_page(&api).await;
     let mut held = api.blank_page(document, id, MODEL).unwrap();
@@ -323,7 +323,7 @@ async fn a_page_the_client_holds_is_refused_until_its_copy_is_dropped() {
 #[cfg(feature = "library")]
 #[tokio::test]
 async fn all_pages_holds_none_when_one_is_held() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let page = Page::blank(MODEL).to_bytes();
     let doc = crate::test_support::insert_notebook(
@@ -349,7 +349,7 @@ async fn all_pages_holds_none_when_one_is_held() {
 #[cfg(feature = "library")]
 #[tokio::test]
 async fn all_pages_reads_a_page_listed_twice_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let page = Page::blank(MODEL).to_bytes();
     let doc = crate::test_support::insert_notebook(

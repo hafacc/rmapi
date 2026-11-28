@@ -1,11 +1,15 @@
 //! how many blocks the everyday operations allocate, counted by the allocator
 
 // one test per binary, since the counting allocator is the whole process's
-#![cfg(all(feature = "library", feature = "page", feature = "native"))]
+#![cfg(all(
+    feature = "library",
+    feature = "page",
+    feature = "native",
+    feature = "testing"
+))]
 #![expect(
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
     clippy::unused_async_trait_impl,
     clippy::too_many_lines,
     unreachable_pub,

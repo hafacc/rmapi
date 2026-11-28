@@ -123,7 +123,7 @@ pub(super) async fn open<S: Store<Error = Unreachable>>(
 
 /// an account with a notebook whose one page the tablet drew a stroke on, and a folder
 pub(super) fn account() -> (FakeCloud, ItemId) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(tablet_page()))]);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     (cloud, doc)
@@ -356,7 +356,11 @@ async fn a_sync_dropped_at_any_point_and_run_again_sends_each_edit_once() {
             let said = format!("dropped after {polls} polls, restart: {restart}");
             assert_eq!(account_strokes(&cloud, &doc), 3, "{said}");
             assert_eq!(shown_strokes(&library, doc).await, 3, "{said}");
-            let names: Vec<String> = cloud.items().into_iter().map(|(_, name, _)| name).collect();
+            let names: Vec<String> = cloud
+                .named_items()
+                .into_iter()
+                .map(|(_, name, _)| name)
+                .collect();
             assert_eq!(
                 names.iter().filter(|name| *name == "made here").count(),
                 1,
@@ -502,7 +506,7 @@ async fn a_close_dropped_while_it_waits_on_the_account_is_finished_by_the_next_s
 #[tokio::test]
 async fn closing_a_page_the_document_stopped_listing_keeps_the_copy_and_says_why() {
     for restart in [false, true] {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let pages = [("p0", Some(tablet_page())), ("p1", None)];
         let doc = insert_notebook(&cloud, "notes", &pages);
         let store = Arc::new(MemoryStore::new());
@@ -601,7 +605,7 @@ async fn a_document_whose_body_the_store_refuses_is_not_made_and_is_made_once_it
         .unwrap();
     settle(&mut saved_state, &library).await;
     let books = cloud
-        .items()
+        .named_items()
         .into_iter()
         .filter(|(_, name, _)| name == "a book");
     assert_eq!(books.count(), 1);
@@ -656,7 +660,7 @@ async fn signing_out_of_a_store_that_fails_says_so_and_the_next_library_deletes_
     assert!(!store.blobs.is_empty(), "the blobs are still there");
 
     store.fail_writes(false);
-    let another_account = FakeCloud::new();
+    let another_account = FakeCloud::default();
     let next = reopen(
         &another_account,
         Arc::clone(&store),

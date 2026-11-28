@@ -1206,7 +1206,7 @@ mod tests {
             platform.sleep(Duration::from_millis(2)).await;
         }
 
-        let env = TestEnv::new(FakeCloud::new());
+        let env = TestEnv::new(FakeCloud::default());
         let before = crate::now_millis();
         exercise(&env).await;
         exercise(Arc::new(env)).await;

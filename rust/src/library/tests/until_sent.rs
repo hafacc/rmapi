@@ -46,7 +46,7 @@ fn slept(library: &Tested) -> usize {
 
 /// an account of `count` folders and a library that has synced it
 async fn folders(count: usize) -> (FakeCloud, Tested, Vec<ItemId>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let ids: Vec<ItemId> = (0..count).map(|index| id(&format!("f{index}"))).collect();
     for folder in &ids {
         cloud.insert_item(folder.text().as_str(), "unnamed", Parent::Root);
@@ -139,7 +139,7 @@ async fn nothing_outstanding_needs_no_pass() {
 
 #[tokio::test(start_paused = true)]
 async fn edits_queued_before_a_restart_are_waited_for() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("f0").text().as_str(), "unnamed", Parent::Root);
     let mut saved_state = SavedState::default();
     let before = reopen(

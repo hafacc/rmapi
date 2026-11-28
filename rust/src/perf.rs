@@ -245,7 +245,7 @@ fn load_library(cloud: &FakeCloud, snapshot: Option<&[u8]>, log: &[Vec<u8>]) -> 
 
 /// an account of `count` items, a tenth of them folders
 fn seeded(count: usize) -> (FakeCloud, Vec<ItemId>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let mut ids = Vec::with_capacity(count);
     for number in 0..count {
         let item = id(&format!("item {number}"));
@@ -388,7 +388,7 @@ fn replaying_a_log_of_10k_edits() {
 #[ignore = "timing; run in release"]
 fn drawing_offline_through_the_library() {
     fn draw(count: usize) -> Duration {
-        let cloud = FakeCloud::new();
+        let cloud = FakeCloud::default();
         let (page, layer) = layered();
         let doc = id("notebook");
         let metadata = crate::files::Metadata::new_item_at(

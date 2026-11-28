@@ -32,7 +32,7 @@ async fn connected_with(cloud: &FakeCloud, options: &ClientOptions) -> Client<Te
 
 #[tokio::test]
 async fn a_client_of_a_device_token_is_made_offline() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.fail_requests(u64::MAX);
     let api = of_device(&cloud, &options());
     assert_eq!(api.device_id().as_str(), "a-device");
@@ -41,7 +41,7 @@ async fn a_client_of_a_device_token_is_made_offline() {
 
 #[tokio::test]
 async fn the_first_request_fetches_the_session() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = of_device(&cloud, &options());
     api.refresh().await.unwrap();
     assert_eq!(&*api.raw().bearer(), format!("Bearer {SESSION}"));
@@ -50,7 +50,7 @@ async fn the_first_request_fetches_the_session() {
 
 #[tokio::test]
 async fn first_requests_made_together_fetch_the_session_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = of_device(&cloud, &options());
     let refreshes = std::iter::repeat_with(|| api.refresh()).take(5);
     try_join_all(refreshes).await.unwrap();
@@ -59,7 +59,7 @@ async fn first_requests_made_together_fetch_the_session_once() {
 
 #[tokio::test]
 async fn a_revoked_device_token_fails_the_first_requests_after_one_fetch() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.revoke_device();
     let api = of_device(&cloud, &options());
     let refreshes = std::iter::repeat_with(|| api.refresh()).take(3);
@@ -70,14 +70,15 @@ async fn a_revoked_device_token_fails_the_first_requests_after_one_fetch() {
     let traffic = cloud.traffic();
     assert_eq!(traffic.session_fetches, 1);
     assert_eq!(
-        traffic.crossings, 1,
+        cloud.calls().crossings,
+        1,
         "none sent without a session: {traffic:?}"
     );
 }
 
 #[tokio::test]
 async fn a_first_session_of_another_device_fails_the_first_requests_unsent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     // {"device-id":"other"}
     cloud.answer_auth_with("a.eyJkZXZpY2UtaWQiOiJvdGhlciJ9.other");
     let api = of_device(&cloud, &options());
@@ -94,14 +95,15 @@ async fn a_first_session_of_another_device_fails_the_first_requests_unsent() {
     let traffic = cloud.traffic();
     assert_eq!(traffic.session_fetches, 1);
     assert_eq!(
-        traffic.crossings, 1,
+        cloud.calls().crossings,
+        1,
         "none sent without a session: {traffic:?}"
     );
 }
 
 #[tokio::test]
 async fn a_busy_auth_host_fails_the_first_request_and_the_next_fetches_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.busy_auth(1);
     let api = of_device(&cloud, &options());
     let error = api.refresh().await.unwrap_err();
@@ -112,7 +114,7 @@ async fn a_busy_auth_host_fails_the_first_request_and_the_next_fetches_again() {
 
 #[tokio::test]
 async fn a_session_set_before_any_request_is_checked_against_the_device_token() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = of_device(&cloud, &options());
     // {"device-id":"other"}
     let other = SessionToken::parse("a.eyJkZXZpY2UtaWQiOiJvdGhlciJ9.other").unwrap();
@@ -136,7 +138,7 @@ async fn expired(cloud: &FakeCloud) -> Client<TestEnv> {
 
 #[tokio::test]
 async fn an_expired_session_is_renewed_and_the_call_succeeds() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let folder = crate::fake::id("folder");
     cloud.insert_item(folder.text().as_str(), "reading", crate::Parent::Root);
     let api = expired(&cloud).await;
@@ -152,7 +154,7 @@ async fn an_expired_session_is_renewed_and_the_call_succeeds() {
 
 #[tokio::test]
 async fn requests_refused_together_renew_the_session_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = expired(&cloud).await;
     let refreshes = std::iter::repeat_with(|| api.refresh()).take(5);
     let roots = try_join_all(refreshes).await.unwrap();
@@ -162,7 +164,7 @@ async fn requests_refused_together_renew_the_session_once() {
 
 #[tokio::test]
 async fn a_client_that_may_not_renew_fails_unauthorized() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let never = ClientOptions {
         max_session_renewals: 0,
         ..options()
@@ -176,7 +178,7 @@ async fn a_client_that_may_not_renew_fails_unauthorized() {
 
 #[tokio::test]
 async fn a_client_made_from_a_session_fails_unauthorized() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     cloud.expire_session(GIVEN_SESSION);
     let error = api.refresh().await.unwrap_err();
@@ -186,7 +188,7 @@ async fn a_client_made_from_a_session_fails_unauthorized() {
 
 #[tokio::test]
 async fn a_revoked_device_token_fails_unauthorized_after_one_renewal() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let patient = ClientOptions {
         max_session_renewals: 3,
         ..options()
@@ -213,7 +215,7 @@ async fn a_revoked_device_token_fails_unauthorized_after_one_renewal() {
 
 #[tokio::test]
 async fn a_root_write_refused_for_its_session_is_sent_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = connected_with(&cloud, &options()).await;
     let root = api.refresh().await.unwrap();
     cloud.expire_session(SESSION);
@@ -225,22 +227,18 @@ async fn a_root_write_refused_for_its_session_is_sent_again() {
         .unwrap();
     assert_eq!(update.hash, root.hash);
     let traffic = cloud.traffic();
-    let root_writes = traffic
-        .once
+    let once = cloud.calls().once;
+    let root_writes = once
         .iter()
         .filter(|url| url.ends_with("/sync/v3/root"))
         .count();
-    assert_eq!(
-        root_writes, 2,
-        "refused, then sent again: {:?}",
-        traffic.once
-    );
+    assert_eq!(root_writes, 2, "refused, then sent again: {once:?}");
     assert_eq!(traffic.root_writes, 1, "acted on once");
 }
 
 #[tokio::test]
 async fn a_body_upload_and_a_download_renew_the_session() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = expired(&cloud).await;
     let body = Bytes::from_static(b"%PDF-1.7 a body");
     let hashes = BodyHashes::of(&body);
@@ -270,7 +268,7 @@ async fn a_body_upload_and_a_download_renew_the_session() {
 
 #[tokio::test]
 async fn a_busy_auth_host_fails_no_other_request_unauthorized() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = expired(&cloud).await;
     cloud.busy_auth(1);
     let refreshes = std::iter::repeat_with(|| api.refresh()).take(5);
@@ -288,7 +286,7 @@ async fn a_busy_auth_host_fails_no_other_request_unauthorized() {
 
 #[tokio::test]
 async fn readers_of_one_blob_share_a_failed_renewal() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let folder = crate::fake::id("folder");
     let hash = cloud.insert_item(folder.text().as_str(), "notes", crate::Parent::Root);
     let folder = crate::ItemRef::new(folder, hash);

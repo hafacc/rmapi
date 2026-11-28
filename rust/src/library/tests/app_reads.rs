@@ -12,7 +12,7 @@ use serde_json::json;
 
 #[tokio::test]
 async fn a_page_reads_its_highlights_and_template() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let page = PageId::named("p0");
     let highlights = json!({"highlights": [[{
@@ -54,7 +54,7 @@ async fn a_page_reads_its_highlights_and_template() {
 
 #[tokio::test]
 async fn an_entry_stores_each_of_its_files_by_handle() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let page = PageId::named("p0");
     cloud.put_file(
@@ -88,7 +88,7 @@ async fn an_entry_stores_each_of_its_files_by_handle() {
 
 #[tokio::test]
 async fn a_purge_preview_lists_what_goes_with_an_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     cloud.insert_item(
         id("inner").text().as_str(),
@@ -131,7 +131,7 @@ async fn a_purge_preview_lists_what_goes_with_an_item() {
 #[cfg(feature = "archive")]
 #[tokio::test]
 async fn an_archive_holds_the_document_as_this_device_shows_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -155,7 +155,7 @@ async fn an_archive_holds_the_document_as_this_device_shows_it() {
 #[cfg(feature = "archive")]
 #[tokio::test]
 async fn an_archive_handed_out_in_pieces_is_the_archive_written_whole() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -180,7 +180,7 @@ async fn an_archive_handed_out_in_pieces_is_the_archive_written_whole() {
 async fn a_template_the_tablet_holds_draws_nothing_and_says_so() {
     use crate::files::template::{PageSize, PageTemplate};
     use crate::library::DrawingError;
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let size = PageSize::new(1404.0, 1872.0).unwrap();
