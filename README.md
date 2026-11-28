@@ -3,14 +3,17 @@
 [![build](https://github.com/hafacc/rmapi/actions/workflows/build.yml/badge.svg)](https://github.com/hafacc/rmapi/actions/workflows/build.yml)
 [![crates.io](https://img.shields.io/crates/v/rmapi-rs)](https://crates.io/crates/rmapi-rs)
 [![docs.rs](https://img.shields.io/docsrs/rmapi-rs)](https://docs.rs/rmapi-rs)
+[![npm](https://img.shields.io/npm/v/rmapi-js)](https://www.npmjs.com/package/rmapi-js)
 [![license](https://img.shields.io/github/license/hafacc/rmapi)](LICENSE)
 
-A client for the reMarkable cloud: list, read, upload and edit documents and folders, keep an
-offline copy of the account that syncs, and read, edit and merge `.rm` pages.
+A client for the reMarkable cloud, in Rust, with bindings for other languages: list, read,
+upload and edit documents and folders, keep an offline copy of the account that syncs, and
+read, edit and merge `.rm` pages.
 
 | Package | Language | Install |
 |---|---|---|
 | [rmapi-rs](rust/) | Rust | `cargo add rmapi-rs`, imported as `rmapi` |
+| [rmapi-js](js/) | JavaScript, compiled to WebAssembly | `npm install rmapi-js` |
 
 The `rmapi` command line installs with `cargo install rmapi-rs --features cli`.
 
@@ -56,7 +59,8 @@ library.sync(&SyncOptions::default()).await?;
 ```
 
 [rust/README.md](rust/README.md) covers the client, the page format, supplying your own
-platform, the features and the command line.
+platform, the features and the command line; each other package's README shows the same in
+its language.
 
 ## How offline edits merge
 
@@ -98,6 +102,7 @@ no history for the library, so rmapi merges it against the last copy both sides 
 rust/       rmapi-rs
 fuzz/       its fuzz targets
 bench/      the baseline its benchmarks are checked against
+js/         rmapi-js
 docs/       design notes, and how to release
 testdata/   pages shared by every package
 ```
