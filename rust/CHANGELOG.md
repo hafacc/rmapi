@@ -6,6 +6,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-28
+
 ### Added
 
 - The `testing` feature adds `testing::FakeCloud`, an in-memory reMarkable cloud for an
