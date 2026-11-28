@@ -266,6 +266,7 @@ for entry in index.items() {
 | `native` (default) | `platform::native::NativePlatform`, a platform for tokio built on reqwest, and `StateDir`, a directory it keeps a library's saved state in |
 | `archive` | a document as one zip, with `document_archive`, `create_document_from_archive` and `library::Document::archive`; implies `client` |
 | `cli` | the `rmapi` command line; implies `default-platform`, `native` and `client` |
+| `testing` | `testing::FakeCloud`, an in-memory reMarkable cloud a platform hands its requests to in place of the network, for an app's tests: seeding, a request log, failure switches and notification sockets, and an option that turns its checks off for benchmarks |
 | `bindings` | `from_raw`/`to_raw` and `Default` on the ids and versions a binding carries as numbers or bytes, `library::ConflictKind`, and `views`, the flat buffers it hands pages and listings over in; implies `client`, `library`, `page` and `template` |
 
 The `Platform` trait, the `files` types and the raw protocol in `raw` are always built.
@@ -328,9 +329,9 @@ The benchmarks in `benches/` need nightly Rust and run by hand, not in CI; `comp
 fails when a figure grows past the tolerance in `bench/baseline.json`.
 
 ```sh
-cargo +nightly bench --features bindings | tee core.txt
+cargo +nightly bench --features bindings,testing | tee core.txt
 bun bench/compare.ts core core.txt            # add --write to refresh the baseline
-cargo bench --features bindings --bench network
+cargo bench --features bindings,testing --bench network
 ```
 
 ## More detail

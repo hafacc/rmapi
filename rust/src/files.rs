@@ -65,7 +65,7 @@ pub(crate) use merge::Edited;
 #[cfg(feature = "page")]
 pub use merge::{AnyContentMergeError, ContentMergeError};
 pub use metadata::Metadata;
-#[cfg(any(feature = "client", test))]
+#[cfg(any(feature = "client", feature = "testing", test))]
 pub(crate) use metadata::MetadataFields;
 pub use number::Number;
 pub use recorded::{Overwritten, OverwrittenIter};

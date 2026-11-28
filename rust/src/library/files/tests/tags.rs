@@ -60,7 +60,7 @@ fn tagged_notebook(cloud: &FakeCloud) -> ItemId {
 
 #[tokio::test]
 async fn tags_are_added_and_removed_by_name_and_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
@@ -110,7 +110,7 @@ async fn tags_are_added_and_removed_by_name_and_sent() {
 
 #[tokio::test]
 async fn a_folder_made_here_takes_tags_without_a_content_of_its_own() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     synced(&library).await;
     let folder = library.root().create_folder("new");
@@ -122,7 +122,7 @@ async fn a_folder_made_here_takes_tags_without_a_content_of_its_own() {
 
 #[tokio::test]
 async fn adding_to_bare_names_writes_stamped_tags() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     cloud.edit_content(doc.text().as_str(), |content| {
         content["tags"] = json!(["old", "older"]);
@@ -149,7 +149,7 @@ async fn adding_to_bare_names_writes_stamped_tags() {
 
 #[tokio::test]
 async fn a_tag_removed_and_added_again_is_sent_with_a_later_stamp() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -168,7 +168,7 @@ async fn a_tag_removed_and_added_again_is_sent_with_a_later_stamp() {
 
 #[tokio::test]
 async fn a_tag_added_again_beats_a_removal_on_another_device() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -185,7 +185,7 @@ async fn a_tag_added_again_beats_a_removal_on_another_device() {
 
 #[tokio::test]
 async fn an_add_and_a_concurrent_removal_keep_the_tag() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let (removing, adding) = (library(&cloud), other_library(&cloud));
     synced(&removing).await;
@@ -214,7 +214,7 @@ async fn an_add_and_a_concurrent_removal_keep_the_tag() {
 
 #[tokio::test]
 async fn a_concurrent_removal_of_an_unchanged_tag_removes_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let (removing, other) = (library(&cloud), other_library(&cloud));
     synced(&removing).await;
@@ -234,7 +234,7 @@ async fn a_concurrent_removal_of_an_unchanged_tag_removes_it() {
 
 #[tokio::test]
 async fn page_tags_are_kept_with_a_deleted_page_and_no_longer_in_use() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -283,7 +283,7 @@ async fn page_tags_are_kept_with_a_deleted_page_and_no_longer_in_use() {
 
 #[tokio::test]
 async fn tag_edits_replay_after_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let blobs = std::sync::Arc::new(MemoryStore::new());
     let mut saved_state = SavedState::default();
@@ -328,7 +328,7 @@ async fn tag_edits_replay_after_a_restart() {
 
 #[tokio::test]
 async fn a_folder_takes_no_page_edit() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -341,7 +341,7 @@ async fn a_folder_takes_no_page_edit() {
 
 #[tokio::test]
 async fn a_folder_whose_content_is_a_documents_says_folder() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let folder_id = id("odd");
     cloud.give_folder_content(
         folder_id.text().as_str(),
@@ -365,7 +365,7 @@ async fn a_folder_whose_content_is_a_documents_says_folder() {
 
 #[tokio::test]
 async fn a_folder_the_account_holds_no_content_for_takes_a_tag() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_bare_folder(id("folder").text().as_str(), "bare");
     let library = library(&cloud);
     synced(&library).await;
@@ -399,7 +399,7 @@ async fn a_folder_the_account_holds_no_content_for_takes_a_tag() {
 
 #[tokio::test]
 async fn two_installs_tag_a_bare_folder_at_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_bare_folder(id("folder").text().as_str(), "bare");
     let library = library(&cloud);
     let other = other_library(&cloud);
@@ -428,7 +428,7 @@ async fn two_installs_tag_a_bare_folder_at_once() {
 
 #[tokio::test]
 async fn a_tagged_folder_made_in_a_folder_purged_elsewhere_is_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -451,7 +451,7 @@ async fn a_tagged_folder_made_in_a_folder_purged_elsewhere_is_sent() {
 
 #[tokio::test]
 async fn a_bare_folder_tagged_here_merges_a_content_the_tablet_gave_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_bare_folder(id("folder").text().as_str(), "bare");
     let library = library(&cloud);
     synced(&library).await;
@@ -480,7 +480,7 @@ async fn a_bare_folder_tagged_here_merges_a_content_the_tablet_gave_it() {
 
 #[tokio::test]
 async fn a_tag_edit_whose_stored_copy_does_not_read_is_kept_and_not_sent() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_bare_folder(id("folder").text().as_str(), "bare");
     let library = library(&cloud);
     synced(&library).await;
@@ -521,7 +521,7 @@ async fn a_tag_edit_whose_stored_copy_does_not_read_is_kept_and_not_sent() {
 
 #[tokio::test]
 async fn an_edited_item_whose_content_no_longer_reads_shows_the_account_s_tags() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let library = library(&cloud);
     synced(&library).await;
@@ -554,7 +554,7 @@ async fn an_edited_item_whose_content_no_longer_reads_shows_the_account_s_tags()
 
 #[tokio::test]
 async fn a_document_purged_here_takes_its_unsent_edits_with_it() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let other = insert_notebook(&cloud, "other", &[("p0", None)]);
     let library = library(&cloud);
@@ -614,7 +614,7 @@ fn listed<'item>(tags: impl Iterator<Item = &'item str>) -> Vec<&'item str> {
 
 #[tokio::test]
 async fn an_item_shows_its_unsent_tag_edits_at_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);
@@ -668,7 +668,7 @@ async fn an_item_shows_its_unsent_tag_edits_at_once() {
 
 #[tokio::test]
 async fn unsent_tag_edits_show_with_the_account_s_after_a_sync_and_a_load() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     let store = std::sync::Arc::new(MemoryStore::new());
     let library = reopen(
@@ -720,7 +720,7 @@ async fn unsent_tag_edits_show_with_the_account_s_after_a_sync_and_a_load() {
 
 #[tokio::test]
 async fn a_trashed_item_leaves_its_tags_out_until_it_is_restored() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = tagged_notebook(&cloud);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     let library = library(&cloud);

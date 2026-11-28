@@ -1,83 +1,60 @@
-//! an account in memory behind a `Platform`, for the allocation tests and the benchmarks
+//! the shared fake cloud with its checks off behind a `Platform`, for the allocation tests and
+//! the benchmarks
 
 use rmapi::Bytes;
 use rmapi::FileHash;
+use rmapi::Parent;
 use rmapi::platform::{
-    Blob, BodyHashes, Downloaded, Frame, Handshake, HashedResponse, MemoryState, MemoryStore,
-    Method, Platform, Received, Request, Response, Socket, Store,
+    Blob, BodyHashes, Downloaded, Handshake, HashedResponse, MemoryState, MemoryStore, Platform,
+    Received, Request, Response, Store,
 };
 use rmapi::platform::{Body, BodyFailure};
-use sha2::{Digest as _, Sha256};
-use std::collections::HashMap;
-use std::fmt::Write as _;
+pub use rmapi::testing::Unreachable;
+use rmapi::testing::{CloudOptions, CloudSocket, FakeCloud};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
 use std::time::Duration;
 
-pub const RAW_HOST: &str = "https://raw.test";
-
-fn sha256(bytes: &[u8]) -> String {
-    const_hex::encode(Sha256::digest(bytes))
-}
-
-#[derive(Debug, Clone)]
-pub struct Unreachable;
-
-impl std::fmt::Display for Unreachable {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("no route")
-    }
-}
-
-impl std::error::Error for Unreachable {}
-
-#[derive(Debug, Default)]
-struct State {
-    blobs: HashMap<String, Bytes>,
-    root: String,
-    generation: u64,
-    /// sockets waiting for the root to move
-    listening: Vec<Waker>,
-}
-
 /// one account, shared by every client over it
-#[derive(Debug, Clone, Default)]
-pub struct Account(Arc<Mutex<State>>);
-
-/// one line of an index: what it names, and its file's hash and size
-struct Entry {
-    hash: String,
-    id: String,
-    subfiles: usize,
-    size: usize,
-}
+#[derive(Debug, Clone)]
+pub struct Account(pub FakeCloud);
 
 impl Account {
     /// an account holding nothing
     pub fn new() -> Self {
-        let account = Self::default();
-        let root = account.index(".", Vec::new());
-        let mut state = account.0.lock().unwrap();
-        state.root = root.hash;
-        state.generation = 1;
-        drop(state);
-        account
+        Self(FakeCloud::new(&CloudOptions {
+            checks: false,
+            ..CloudOptions::default()
+        }))
     }
 
     /// an account of `items` items: a tenth folders, the rest small pdfs spread over them
     pub fn seeded(items: usize) -> Self {
         let account = Self::new();
-        let root = account.items(items);
-        let root = account.index(".", root);
-        account.0.lock().unwrap().root = root.hash;
+        let mut seeding = account.0.seeding();
+        Self::items(&mut seeding, items);
+        seeding.put().unwrap();
+        account
+    }
+
+    /// the account every benchmark shares, of `items` items: a tenth folders, half pdfs and
+    /// the rest notebooks drawn from `pages`
+    pub fn sample(items: u32, pages: &[&[u8]]) -> Self {
+        let account = Self::new();
+        account
+            .0
+            .seeding()
+            .sample_account(items, pages)
+            .put()
+            .unwrap();
         account
     }
 
     /// an account of `items` items and a notebook of `pages`, each an id and its `.rm` file
     pub fn with_notebook(items: usize, pages: &[(&str, Vec<u8>)]) -> (Self, String) {
         let account = Self::new();
-        let mut root = account.items(items);
+        let mut seeding = account.0.seeding();
+        Self::items(&mut seeding, items);
         let id = "bbbbbbbb-cccc-4ddd-8eee-000000000001".to_owned();
         let metadata = r#"{"createdTime":"1700000000000","lastModified":"1700000000000","parent":"","pinned":false,"type":"DocumentType","visibleName":"notebook"}"#;
         let listed: Vec<String> = pages
@@ -97,154 +74,52 @@ impl Account {
             pages.first().map_or("", |(page, _)| page),
             listed.join(",")
         );
-        let mut files = vec![
-            account.file(&format!("{id}.metadata"), metadata.as_bytes().to_vec()),
-            account.file(&format!("{id}.content"), content.into_bytes()),
-        ];
-        for (page, bytes) in pages {
-            files.push(account.file(&format!("{id}/{page}.rm"), bytes.clone()));
-        }
-        root.push(account.index(&id, files));
-        let root = account.index(".", root);
-        account.0.lock().unwrap().root = root.hash;
+        let names: Vec<String> = [format!("{id}.metadata"), format!("{id}.content")]
+            .into_iter()
+            .chain(pages.iter().map(|(page, _)| format!("{id}/{page}.rm")))
+            .collect();
+        let bodies: Vec<&[u8]> = [metadata.as_bytes(), content.as_bytes()]
+            .into_iter()
+            .chain(pages.iter().map(|(_, bytes)| bytes.as_slice()))
+            .collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(String::as_str).zip(bodies).collect();
+        seeding.files(&id, &files);
+        seeding.put().unwrap();
         (account, id)
     }
 
-    /// `items` items, stored: a tenth folders, the rest small pdfs spread over them
-    fn items(&self, items: usize) -> Vec<Entry> {
-        let account = self;
+    /// `items` items: a tenth folders, the rest small pdfs spread over them
+    fn items(seeding: &mut rmapi::testing::Seeding, items: usize) {
         let folders = (items / 10).max(1);
-        let mut root = Vec::with_capacity(items);
         for number in 0..items {
             let id = format!("aaaaaaaa-bbbb-4ccc-8ddd-{number:012x}");
-            let (parent, kind) = if number < folders {
-                (String::new(), "CollectionType")
-            } else {
-                (
-                    format!("aaaaaaaa-bbbb-4ccc-8ddd-{:012x}", number % folders),
-                    "DocumentType",
-                )
-            };
-            let metadata = format!(
-                r#"{{"createdTime":"1700000000000","lastModified":"1700000000000","parent":"{parent}","pinned":false,"type":"{kind}","visibleName":"item {number}"}}"#
-            );
-            let mut files = vec![account.file(&format!("{id}.metadata"), metadata.into_bytes())];
+            let name = format!("item {number}");
             if number < folders {
-                files.push(account.file(&format!("{id}.content"), b"{\"tags\":[]}".to_vec()));
+                seeding.folder(&id, &name, Parent::Root);
             } else {
+                let parent = rmapi::ItemId::parse(&format!(
+                    "aaaaaaaa-bbbb-4ccc-8ddd-{:012x}",
+                    number % folders
+                ))
+                .unwrap();
                 let pdf = format!("%PDF-1.4 item {number} {}", "x".repeat(2_000));
-                let content = format!(
-                    r#"{{"coverPageNumber":-1,"documentMetadata":{{}},"extraMetadata":{{}},"fileType":"pdf","fontName":"","formatVersion":1,"lineHeight":-1,"margins":125,"orientation":"portrait","originalPageCount":1,"pageCount":1,"sizeInBytes":"{}","textAlignment":"justify","textScale":1}}"#,
-                    pdf.len()
-                );
-                files.push(account.file(&format!("{id}.content"), content.into_bytes()));
-                files.push(account.file(&format!("{id}.pdf"), pdf.into_bytes()));
+                seeding.pdf(&id, &name, Parent::Folder(parent), pdf.as_bytes());
             }
-            root.push(account.index(&id, files));
-        }
-        root
-    }
-
-    fn store(&self, bytes: Vec<u8>) -> String {
-        let hash = sha256(&bytes);
-        self.0
-            .lock()
-            .unwrap()
-            .blobs
-            .insert(hash.clone(), Bytes::from(bytes));
-        hash
-    }
-
-    fn file(&self, name: &str, bytes: Vec<u8>) -> Entry {
-        let size = bytes.len();
-        Entry {
-            hash: self.store(bytes),
-            id: name.to_owned(),
-            subfiles: 0,
-            size,
-        }
-    }
-
-    /// a schema 4 index of `entries`, stored, and the entry naming it
-    fn index(&self, id: &str, mut entries: Vec<Entry>) -> Entry {
-        entries.sort_by(|left, right| left.id.cmp(&right.id));
-        let size: usize = entries.iter().map(|entry| entry.size).sum();
-        let mut text = format!("4\n0:{id}:{}:{size}\n", entries.len());
-        for entry in &entries {
-            let _ = writeln!(
-                text,
-                "{}:0:{}:{}:{}",
-                entry.hash, entry.id, entry.subfiles, entry.size
-            );
-        }
-        Entry {
-            hash: self.store(text.into_bytes()),
-            id: id.to_owned(),
-            subfiles: entries.len(),
-            size,
         }
     }
 
     /// forget every blob larger than `bytes`
     pub fn drop_large(&self, bytes: usize) {
-        self.0
-            .lock()
-            .unwrap()
-            .blobs
-            .retain(|_, blob| blob.len() <= bytes);
+        self.0.forget_blobs_over(bytes as u64);
     }
 
     /// the account's generation, which every root write moves on
     pub fn generation(&self) -> u64 {
-        self.0.lock().unwrap().generation
+        self.0.generation()
     }
 
-    fn answer(&self, request: &Request, body: Option<&Bytes>) -> Result<Response, Unreachable> {
-        let files = format!("{RAW_HOST}/sync/v3/files/");
-        let mut state = self.0.lock().unwrap();
-        if request.url.as_str() == format!("{RAW_HOST}/sync/v4/root") {
-            let body = format!(
-                r#"{{"hash":"{}","generation":{},"schemaVersion":4}}"#,
-                state.root, state.generation
-            );
-            Ok(Response::new(200, body.into_bytes()))
-        } else if request.url.as_str() == format!("{RAW_HOST}/sync/v3/root") {
-            let sent: serde_json::Value =
-                serde_json::from_slice(body.ok_or(Unreachable)?).map_err(|_| Unreachable)?;
-            // as the cloud does, a write from a root another write moved on from is refused
-            if sent["generation"].as_u64() != Some(state.generation) {
-                return Ok(Response::new(
-                    412,
-                    b"{\"message\":\"precondition failed\"}\n".to_vec(),
-                ));
-            }
-            sent["hash"]
-                .as_str()
-                .ok_or(Unreachable)?
-                .clone_into(&mut state.root);
-            state.generation += 1;
-            for waker in state.listening.drain(..) {
-                waker.wake();
-            }
-            let body = format!(
-                r#"{{"hash":"{}","generation":{}}}"#,
-                state.root, state.generation
-            );
-            Ok(Response::new(200, body.into_bytes()))
-        } else if let Some(hash) = request.url.as_str().strip_prefix(&files) {
-            if request.method == Method::Get {
-                Ok(state.blobs.get(hash).map_or_else(
-                    || Response::new(404, Vec::new()),
-                    |bytes| Response::new(200, bytes.clone()),
-                ))
-            } else {
-                let body = body.ok_or(Unreachable)?.clone();
-                state.blobs.insert(hash.to_owned(), body);
-                Ok(Response::new(200, Vec::new()))
-            }
-        } else {
-            Err(Unreachable)
-        }
+    fn answer(&self, request: &Request) -> Result<Response, Unreachable> {
+        self.0.answer(request)
     }
 }
 
@@ -424,35 +299,6 @@ impl Store for CountedStore {
     }
 }
 
-/// a notification socket that speaks whenever the account's root moves
-#[derive(Debug)]
-pub struct AccountSocket {
-    account: Account,
-    seen: u64,
-}
-
-const SYNC_COMPLETE: &str = r#"{"message":{"attributes":{"auth0UserID":"auth0|bench","event":"SyncComplete","sourceDeviceID":"bench-tablet"},"messageid":"1"}}"#;
-
-impl Socket for AccountSocket {
-    type Error = Unreachable;
-
-    async fn receive(&mut self) -> Result<Frame, Unreachable> {
-        std::future::poll_fn(|context| {
-            let mut state = self.account.0.lock().unwrap();
-            if state.generation > self.seen {
-                self.seen = state.generation;
-                Poll::Ready(Ok(Frame::Text(SYNC_COMPLETE.to_owned())))
-            } else {
-                state.listening.push(context.waker().clone());
-                Poll::Pending
-            }
-        })
-        .await
-    }
-
-    async fn close(&mut self) {}
-}
-
 impl AccountEnv {
     fn bytes_of(&self, body: Body<'_, Bytes>) -> Result<Bytes, BodyFailure<Unreachable>> {
         match body {
@@ -469,7 +315,7 @@ impl AccountEnv {
 impl Platform for AccountEnv {
     type Error = Unreachable;
     type Body = Bytes;
-    type Socket = AccountSocket;
+    type Socket = CloudSocket;
     type Store = CountedStore;
     type State = Arc<MemoryState<Unreachable>>;
 
@@ -480,7 +326,7 @@ impl Platform for AccountEnv {
             .fetch_add(requests.len(), Ordering::SeqCst);
         let answers: Vec<Result<Response, Unreachable>> = requests
             .iter()
-            .map(|request| self.account.answer(request, request.body.as_ref()))
+            .map(|request| self.account.answer(request))
             .collect();
         let sizes: Vec<usize> = requests
             .iter()
@@ -506,9 +352,9 @@ impl Platform for AccountEnv {
         self.counts.requests.fetch_add(1, Ordering::SeqCst);
         let bytes = self.bytes_of(body)?;
         self.wait_for(&[bytes.len()]).await;
-        self.account
-            .answer(request, Some(&bytes))
-            .map_err(BodyFailure::Platform)
+        let mut sent = request.clone();
+        sent.body = Some(bytes);
+        self.account.answer(&sent).map_err(BodyFailure::Platform)
     }
 
     async fn download(
@@ -518,7 +364,7 @@ impl Platform for AccountEnv {
     ) -> Result<Downloaded, Unreachable> {
         self.counts.crossings.fetch_add(1, Ordering::SeqCst);
         self.counts.requests.fetch_add(1, Ordering::SeqCst);
-        let response = self.account.answer(request, None)?;
+        let response = self.account.answer(request)?;
         self.wait_for(&[response.body.len()]).await;
         if response.is_success() {
             let hashes = BodyHashes::of(&response.body);
@@ -543,13 +389,10 @@ impl Platform for AccountEnv {
         Ok(hashes)
     }
 
-    async fn connect(&self, _request: &Request) -> Result<Handshake<AccountSocket>, Unreachable> {
+    async fn connect(&self, request: &Request) -> Result<Handshake<CloudSocket>, Unreachable> {
         self.counts.crossings.fetch_add(1, Ordering::SeqCst);
         self.wait_for(&[0]).await;
-        Ok(Handshake::Open(AccountSocket {
-            seen: self.account.generation(),
-            account: self.account.clone(),
-        }))
+        self.account.0.connect(request)
     }
 
     fn store(&self) -> &CountedStore {
@@ -568,10 +411,7 @@ impl Platform for AccountEnv {
 }
 
 fn options() -> rmapi::ClientOptions {
-    rmapi::ClientOptions {
-        raw_host: RAW_HOST.into(),
-        ..rmapi::ClientOptions::default()
-    }
+    rmapi::testing::client_options()
 }
 
 /// the session token a client starts with, a jwt whose device id is `a-device`

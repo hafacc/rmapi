@@ -6,6 +6,22 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The `testing` feature adds `testing::FakeCloud`, an in-memory reMarkable cloud for an
+  app's tests. A platform hands each request to `FakeCloud::answer` and each notification
+  socket to `FakeCloud::connect` in place of the network, with `testing::client_options`
+  pointing a client at its hosts. It refuses what the account refuses, as answers: a token
+  that proves nothing, a blob whose name, checksum or hash is wrong, a root write at another
+  generation or naming a blob never sent. `FakeCloud::seeding` adds folders, pdfs, epubs,
+  notebooks, templates and items of raw files in one root write, as another device's sync
+  would; `items`, `file`, `metadata` and `is_whole` read back what a client left, and
+  `metadata_edit` edits an item as the tablet would. It logs every request and counts each
+  kind, and its switches steal root writes, drop requests or their answers, go offline,
+  answer 503s, expire sessions, revoke the device, serve stale roots and cut reads short.
+  A root write that asks to tell other devices sends a sync event to every open socket.
+  With `CloudOptions::checks` off it keeps no log and checks nothing, for benchmarks.
+
 ## [0.1.1] - 2026-11-27
 
 ## [0.1.0] - 2026-11-27

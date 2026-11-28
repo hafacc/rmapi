@@ -55,7 +55,7 @@ fn put_page_file(
 
 #[tokio::test]
 async fn a_push_or_pull_of_an_item_gone_from_the_account_is_not_found() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut content = api.content(folder).await.unwrap();
@@ -90,7 +90,7 @@ async fn a_push_or_pull_of_an_item_gone_from_the_account_is_not_found() {
 
 #[tokio::test]
 async fn a_merge_that_fails_leaves_every_file_of_the_push_as_it_was() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let (document, id) = document_with_a_page(&api).await;
     let mut content = api.content(document).await.unwrap();
@@ -123,7 +123,7 @@ async fn a_merge_that_fails_leaves_every_file_of_the_push_as_it_was() {
 
 #[tokio::test]
 async fn a_pull_whose_second_file_fails_to_merge_leaves_the_first_unmerged() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let (document, id) = document_with_a_page(&api).await;
@@ -147,7 +147,7 @@ async fn a_pull_whose_second_file_fails_to_merge_leaves_the_first_unmerged() {
 
 #[tokio::test]
 async fn a_pull_whose_read_fails_leaves_the_file() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut metadata = api.metadata(folder).await.unwrap();
@@ -166,7 +166,7 @@ async fn a_pull_whose_read_fails_leaves_the_file() {
 
 #[tokio::test]
 async fn a_push_whose_read_fails_partway_leaves_the_file_and_the_next_writes_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let other = named_client(&cloud, 1_000, "tablet", "elsewhere");
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
@@ -197,7 +197,7 @@ async fn a_push_whose_read_fails_partway_leaves_the_file_and_the_next_writes_onc
 
 #[tokio::test]
 async fn a_push_whose_root_write_answer_is_lost_leaves_the_file_and_is_not_written_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let folder = api.create_folder("shelf", Destination::Root).await.unwrap();
     let mut content = api.content(folder).await.unwrap();
@@ -257,7 +257,7 @@ fn insert_document(
 
 #[tokio::test]
 async fn a_page_count_is_refused_for_an_epub_with_a_pdf_a_notebook_and_a_page_list() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = client(&cloud);
     let rendered = insert_document(
         &cloud,
@@ -316,7 +316,7 @@ async fn a_page_count_is_refused_for_an_epub_with_a_pdf_a_notebook_and_a_page_li
 
 #[tokio::test]
 async fn a_page_push_refused_for_a_newer_copy_leaves_the_page_as_it_was() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let api = named_client(&cloud, 7, "laptop", "notes");
     let other = named_client(&cloud, 8, "phone", "notes");
     let (document, id) = document_with_a_page(&api).await;

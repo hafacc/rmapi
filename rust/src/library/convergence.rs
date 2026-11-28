@@ -127,7 +127,7 @@ fn ids(tree: &Tree) -> Vec<ItemId> {
 
 fn account_ids(cloud: &FakeCloud) -> Vec<(ItemId, Parent)> {
     let mut items: Vec<(ItemId, Parent)> = cloud
-        .items()
+        .named_items()
         .into_iter()
         .map(|(id, _, parent)| (ItemId::parse(&id).expect("a uuid"), parent))
         .collect();
@@ -321,7 +321,7 @@ async fn authors(library: &Library<TestEnv>) -> Vec<(ItemId, String)> {
 /// the author of each template's definition the account holds, in id order
 fn account_authors(cloud: &FakeCloud) -> Vec<(ItemId, String)> {
     let mut authors: Vec<(ItemId, String)> = cloud
-        .items()
+        .named_items()
         .into_iter()
         .filter_map(|(id, _, _)| {
             let bytes = cloud.file(&id, &format!("{id}.template"))?;
@@ -343,7 +343,7 @@ fn insert_template(cloud: &FakeCloud, name: &str) {
 }
 
 async fn converges(replica_count: usize, history: Vec<Step>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("f0").text().as_str(), "f0", Parent::Root);
     cloud.insert_item(id("f1").text().as_str(), "f1", Parent::Folder(id("f0")));
     cloud.insert_document(id("d0").text().as_str(), "d0", b"one");
@@ -378,7 +378,7 @@ async fn converges(replica_count: usize, history: Vec<Step>) {
     );
     let agreed = fields(&replicas[0].tree());
     let mut account: Vec<(ItemId, String)> = cloud
-        .items()
+        .named_items()
         .into_iter()
         .map(|(id, name, _)| (ItemId::parse(&id).expect("a uuid"), name))
         .collect();
@@ -411,7 +411,7 @@ async fn converges(replica_count: usize, history: Vec<Step>) {
 
 /// a replica alone with the account shows the same library before and after its last syncs
 async fn alone_loses_nothing(history: Vec<Step>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("f0").text().as_str(), "f0", Parent::Root);
     cloud.insert_document(id("d0").text().as_str(), "d0", b"one");
     insert_template(&cloud, "t0");

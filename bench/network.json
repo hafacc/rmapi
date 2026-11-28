@@ -1,0 +1,17 @@
+{
+  "network": {
+    "round_trip_ms": 80,
+    "jitter": 0.25,
+    "bytes_per_second": 6250000,
+    "in_flight": 16
+  },
+  "operations": [
+    { "name": "list 1400 items with metadata", "run": "list", "items": 1400, "requests": 2802 },
+    { "name": "list 5000 items with metadata", "run": "list", "items": 5000, "requests": 10002 },
+    { "name": "put a 5 MB pdf", "run": "put", "items": 1400, "megabytes": 5, "requests": 9 },
+    { "name": "put a 50 MB pdf", "run": "put", "items": 1400, "megabytes": 50, "requests": 9 },
+    { "name": "first sync of 1400 items", "run": "first_sync", "items": 1400, "requests": 4100 },
+    { "name": "sync 20 renames of 1400 items", "run": "renames", "items": 1400, "renames": 20, "requests": 43 },
+    { "name": "hear another device's write, then read the new root", "run": "notification", "items": 100, "requests": 10 }
+  ]
+}

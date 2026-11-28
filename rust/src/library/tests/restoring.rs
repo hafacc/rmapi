@@ -17,7 +17,7 @@ use std::assert_matches;
 fn listed(cloud: &FakeCloud, label: &str) -> usize {
     let wanted = id(label).text().as_str().to_owned();
     cloud
-        .items()
+        .named_items()
         .into_iter()
         .filter(|(listed, _, _)| *listed == wanted)
         .count()
@@ -36,7 +36,7 @@ fn insert_document(cloud: &FakeCloud, label: &str, parent: Parent) -> FileHash {
 
 #[tokio::test]
 async fn a_rename_of_a_document_deleted_elsewhere_puts_it_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -67,7 +67,7 @@ async fn a_rename_of_a_document_deleted_elsewhere_puts_it_back() {
 
 #[tokio::test]
 async fn a_pin_or_a_move_puts_it_back_too() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "pinned", Parent::Root);
     insert_document(&cloud, "moved", Parent::Root);
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
@@ -105,7 +105,7 @@ async fn a_pin_or_a_move_puts_it_back_too() {
 
 #[tokio::test]
 async fn a_document_deleted_from_the_trash_comes_back_in_the_trash() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Trash);
     let library = library(&cloud);
     synced(&library).await;
@@ -123,7 +123,7 @@ async fn a_document_deleted_from_the_trash_comes_back_in_the_trash() {
 
 #[tokio::test]
 async fn an_item_marked_deleted_but_still_listed_is_put_back_in_place() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     insert_document(&cloud, "doc", Parent::Folder(id("folder")));
     let library = library(&cloud);
@@ -144,7 +144,7 @@ async fn an_item_marked_deleted_but_still_listed_is_put_back_in_place() {
 
 #[tokio::test]
 async fn a_file_the_account_lost_that_the_store_holds_is_sent_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let body = insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -165,7 +165,7 @@ async fn a_file_the_account_lost_that_the_store_holds_is_sent_again() {
 
 #[tokio::test]
 async fn a_file_lost_from_the_account_and_the_store_gives_the_restore_up() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let body = insert_document(&cloud, "doc", Parent::Root);
     insert_document(&cloud, "other", Parent::Root);
     let library = library(&cloud);
@@ -199,7 +199,7 @@ async fn a_file_lost_from_the_account_and_the_store_gives_the_restore_up() {
 
 #[tokio::test]
 async fn an_edit_inside_a_deleted_folder_brings_back_only_the_item() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
     insert_document(&cloud, "doc", Parent::Folder(id("folder")));
     insert_document(&cloud, "untouched", Parent::Folder(id("folder")));
@@ -225,7 +225,7 @@ async fn an_edit_inside_a_deleted_folder_brings_back_only_the_item() {
 
 #[tokio::test]
 async fn two_installs_editing_a_deleted_document_put_back_one_copy() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let first = library(&cloud);
     let second = library(&cloud);
@@ -257,7 +257,7 @@ async fn two_installs_editing_a_deleted_document_put_back_one_copy() {
 
 #[tokio::test]
 async fn two_installs_racing_to_put_back_one_document_write_one_copy() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let first = library(&cloud);
     let second = library(&cloud);
@@ -293,7 +293,7 @@ async fn two_installs_racing_to_put_back_one_document_write_one_copy() {
 
 #[tokio::test]
 async fn a_restore_that_loses_its_race_is_sent_again() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -314,7 +314,7 @@ async fn a_restore_that_loses_its_race_is_sent_again() {
 
 #[tokio::test]
 async fn a_delete_after_the_restore_landed_stands() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -333,7 +333,7 @@ async fn a_delete_after_the_restore_landed_stands() {
 
 #[tokio::test]
 async fn a_delete_queued_here_too_leaves_it_gone() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -351,7 +351,7 @@ async fn a_delete_queued_here_too_leaves_it_gone() {
 
 #[tokio::test]
 async fn a_restore_under_way_survives_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     let mut saved_state = SavedState::default();
     let library = reopen(
@@ -392,7 +392,7 @@ async fn a_restore_under_way_survives_a_restart() {
 
 #[tokio::test]
 async fn pruning_keeps_the_files_of_a_document_being_put_back() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let body = insert_document(&cloud, "doc", Parent::Root);
     let library = library(&cloud);
     synced(&library).await;
@@ -415,7 +415,7 @@ async fn pruning_keeps_the_files_of_a_document_being_put_back() {
 
 #[tokio::test]
 async fn a_restore_given_up_is_not_counted_as_a_lost_race() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let body = insert_document(&cloud, "doc", Parent::Root);
     insert_document(&cloud, "other", Parent::Root);
     let library = library(&cloud);
@@ -439,7 +439,7 @@ async fn a_restore_given_up_is_not_counted_as_a_lost_race() {
 
 #[tokio::test]
 async fn a_restore_into_a_folder_shown_at_the_root_in_a_cycle_is_allowed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Folder(id("b")));
     cloud.insert_item(id("b").text().as_str(), "b", Parent::Folder(id("a")));
     insert_document(&cloud, "doc", Parent::Trash);
@@ -458,7 +458,7 @@ async fn a_restore_into_a_folder_shown_at_the_root_in_a_cycle_is_allowed() {
 
 #[tokio::test]
 async fn a_restore_into_a_folder_below_a_missing_one_is_allowed() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Folder(id("gone")));
     insert_document(&cloud, "doc", Parent::Trash);
     let library = library(&cloud);
@@ -472,7 +472,7 @@ async fn a_restore_into_a_folder_below_a_missing_one_is_allowed() {
 
 #[tokio::test]
 async fn a_restore_into_a_folder_in_the_trash_is_refused() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("a").text().as_str(), "a", Parent::Trash);
     insert_document(&cloud, "doc", Parent::Trash);
     let library = library(&cloud);
@@ -488,7 +488,7 @@ async fn a_restore_into_a_folder_in_the_trash_is_refused() {
 
 #[test]
 fn two_crossed_moves_at_once_never_queue_a_cycle() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let library = library(&cloud);
     for round in 0..200 {
         let first = library.root().create_folder(&format!("first {round}")).id();
@@ -516,7 +516,7 @@ fn two_crossed_moves_at_once_never_queue_a_cycle() {
 
 #[tokio::test]
 async fn an_item_never_read_stays_unreadable_across_a_restart_and_follows_its_metadata() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);
     cloud.edit_content(id("doc").text().as_str(), |content| {
         content["pages"] = serde_json::json!(["page one"]);

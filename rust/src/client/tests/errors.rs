@@ -19,7 +19,7 @@ fn kind(error: &Error<Unreachable>) -> &ValidationErrorKind {
 
 /// an account with one folder, whose index is then replaced by `index`
 fn folder_with_index(index: &str) -> (crate::Client<TestEnv>, ItemRef) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(&id("folder").text(), "notes", Parent::Root);
     let hash = cloud.set_item_index(&id("folder").text(), index.as_bytes().to_vec());
     (client(&cloud), ItemRef::new(id("folder"), hash))
@@ -85,7 +85,7 @@ async fn an_index_with_a_damaged_entry_line_says_which_line() {
 
 #[tokio::test]
 async fn a_root_index_that_is_not_text_or_not_an_index_fails_the_listing() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.set_root_index(vec![0xff, 0xfe, 0xfd]);
     let error = client(&cloud).list_refs().await.unwrap_err();
     assert_matches!(
@@ -119,9 +119,9 @@ async fn a_root_index_that_is_not_text_or_not_an_index_fails_the_listing() {
 
 #[tokio::test]
 async fn an_item_without_its_metadata_or_content_file_refuses_an_edit_of_that_file() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(&id("folder").text(), "notes", Parent::Root);
-    cloud.remove_file(&id("folder").text(), ".metadata");
+    cloud.remove_file_ending(&id("folder").text(), ".metadata");
     let api = client(&cloud);
     let folder = api.list_refs().await.unwrap().next().unwrap();
     let error = api.rename(folder, "renamed").await.unwrap_err();
@@ -138,9 +138,9 @@ async fn an_item_without_its_metadata_or_content_file_refuses_an_edit_of_that_fi
         }
     );
 
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_document(&id("doc").text(), "notes", b"%PDF");
-    cloud.remove_file(&id("doc").text(), ".content");
+    cloud.remove_file_ending(&id("doc").text(), ".content");
     let api = client(&cloud);
     let listed = api.list_refs().await.unwrap().next().unwrap();
     let document = ItemRef::<crate::kind::Document>::assume_of(listed);
@@ -153,7 +153,7 @@ async fn an_item_without_its_metadata_or_content_file_refuses_an_edit_of_that_fi
 
 #[tokio::test]
 async fn a_metadata_file_that_is_not_json_says_so_with_its_text() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(&id("folder").text(), "notes", Parent::Root);
     let name = format!("{}.metadata", id("folder"));
     let files = [

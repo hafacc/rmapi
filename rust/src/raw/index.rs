@@ -938,7 +938,7 @@ fn push_decimal(out: &mut Vec<u8>, value: u64) {
 }
 
 /// an index as the lines of its text, for a test's account
-#[cfg(any(test, fuzzing))]
+#[cfg(any(test, fuzzing, feature = "testing"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EntryIndex {
     pub(crate) entries: Vec<IndexEntry>,
@@ -946,19 +946,8 @@ pub(crate) struct EntryIndex {
     pub(crate) id: Option<String>,
 }
 
-#[cfg(any(test, fuzzing))]
-impl EntryIndex {
-    /// the entry whose name ends in `suffix`, e.g. `".metadata"`
-    #[cfg(test)]
-    pub(crate) fn find_suffix(&self, suffix: &str) -> Option<&IndexEntry> {
-        self.entries
-            .iter()
-            .find(|entry| entry.name.ends_with(suffix))
-    }
-}
-
 /// read an index as the lines of its text
-#[cfg(any(test, fuzzing))]
+#[cfg(any(test, fuzzing, feature = "testing"))]
 pub(crate) fn parse_index(text: &str) -> Result<EntryIndex, ValidationError> {
     let (header, lines) = Header::read(text)?;
     let id = (header.schema == SchemaVersion::V4)
@@ -973,11 +962,11 @@ pub(crate) fn parse_index(text: &str) -> Result<EntryIndex, ValidationError> {
 }
 
 /// the id a test's account gives the root index
-#[cfg(any(test, fuzzing))]
+#[cfg(any(test, fuzzing, feature = "testing"))]
 pub(crate) const ROOT_LIST: &str = "root";
 
 /// write an index from lines, and the line that points at it
-#[cfg(any(test, fuzzing))]
+#[cfg(any(test, fuzzing, feature = "testing"))]
 pub(crate) fn serialize_index(
     id: &str,
     entries: &[IndexEntry],

@@ -31,7 +31,7 @@ async fn order<R: crate::library::LibraryRef + Clone>(document: &Document<R>) ->
 
 #[tokio::test]
 async fn a_document_hands_out_its_pages_in_order() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None), ("p2", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -68,7 +68,7 @@ async fn a_document_hands_out_its_pages_in_order() {
 
 #[tokio::test]
 async fn a_page_is_added_and_moved_to_a_place_another_page_names() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -110,7 +110,7 @@ async fn a_page_is_added_and_moved_to_a_place_another_page_names() {
 
 #[tokio::test]
 async fn a_page_of_another_document_names_no_place_to_move_to() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     // two documents that list a page of the same id, as a copied document does
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let other = insert_notebook(&cloud, "other", &[("p0", None)]);
@@ -138,7 +138,7 @@ async fn a_page_of_another_document_names_no_place_to_move_to() {
 
 #[tokio::test]
 async fn a_page_deleted_since_it_was_got_is_not_found() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -197,7 +197,7 @@ async fn a_page_deleted_since_it_was_got_is_not_found() {
 
 #[tokio::test]
 async fn a_page_is_read_and_drawn_on_through_its_object() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone())), ("p1", None)]);
@@ -251,7 +251,7 @@ async fn a_page_is_read_and_drawn_on_through_its_object() {
 
 #[tokio::test]
 async fn an_open_page_hands_back_its_document_as_the_library_has_it_now() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = Arc::new(library(&cloud));
     synced(&library).await;
@@ -279,7 +279,7 @@ async fn an_open_page_hands_back_its_document_as_the_library_has_it_now() {
 
 #[tokio::test]
 async fn the_page_last_opened_is_set_and_read_as_a_page() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None), ("p2", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -308,7 +308,7 @@ async fn the_page_last_opened_is_set_and_read_as_a_page() {
 
 #[tokio::test]
 async fn the_page_last_opened_is_set_by_index() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None), ("p2", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -323,7 +323,7 @@ async fn the_page_last_opened_is_set_by_index() {
 
 #[tokio::test]
 async fn a_page_index_is_set_on_a_document_that_lists_no_pages_yet() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("pdf");
     cloud.insert_document(doc.text().as_str(), "a pdf", b"pdf");
     let library = library(&cloud);
@@ -361,7 +361,7 @@ async fn a_page_index_is_set_on_a_document_that_lists_no_pages_yet() {
 
 #[tokio::test]
 async fn each_content_field_is_written_under_its_key() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -427,7 +427,7 @@ async fn each_content_field_is_written_under_its_key() {
 
 #[tokio::test]
 async fn a_field_set_offline_survives_a_restart() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
     let blobs = MemoryStore::new();
     let mut saved_state = SavedState::default();
@@ -489,7 +489,7 @@ async fn a_field_set_offline_survives_a_restart() {
 
 #[tokio::test]
 async fn a_document_whose_content_is_not_a_documents_says_so() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("bare");
     let metadata = Metadata::new_item_at("bare", Parent::Root, ItemKind::Document, 1_000);
     cloud.insert_files(
@@ -531,7 +531,7 @@ async fn a_document_whose_content_is_not_a_documents_says_so() {
 
 #[tokio::test]
 async fn a_document_without_a_page_list_refuses_a_new_page() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("old");
     cloud.insert_document(doc.text().as_str(), "an old pdf", b"pdf");
     let library = library(&cloud);
@@ -550,7 +550,7 @@ async fn a_document_without_a_page_list_refuses_a_new_page() {
 
 #[tokio::test]
 async fn a_kept_conflict_gives_its_bytes_and_is_discarded_once() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let seed = seed();
     let layer = layer(&seed);
     let doc = insert_notebook(&cloud, "notes", &[("p0", Some(seed.clone()))]);
@@ -596,7 +596,7 @@ async fn a_kept_conflict_gives_its_bytes_and_is_discarded_once() {
 
 #[tokio::test]
 async fn a_document_purged_here_hands_out_no_pages() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", None)]);
     let library = library(&cloud);
     synced(&library).await;
@@ -621,7 +621,7 @@ async fn a_document_purged_here_hands_out_no_pages() {
 
 #[tokio::test]
 async fn a_document_whose_content_names_no_type_is_read_as_its_body_says() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     let doc = id("book");
     cloud.insert_document(doc.text().as_str(), "a book", b"the pdf");
     cloud.edit_content(doc.text().as_str(), |content| {

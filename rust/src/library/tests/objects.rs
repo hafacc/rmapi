@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 /// an account with a folder holding a document, a second folder, and a document at the root
 async fn shelved() -> (FakeCloud, Library<TestEnv>) {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(id("box").text().as_str(), "box", Parent::Root);
     cloud.insert_item(id("other").text().as_str(), "other", Parent::Root);
     cloud.insert_document(id("inside").text().as_str(), "inside", b"pdf");
@@ -370,7 +370,7 @@ async fn a_new_folder_and_a_new_document_come_back_as_objects() {
 
 #[tokio::test]
 async fn an_item_in_a_folder_the_library_does_not_hold_is_listed_stray() {
-    let cloud = FakeCloud::new();
+    let cloud = FakeCloud::default();
     cloud.insert_item(
         id("lost").text().as_str(),
         "lost",

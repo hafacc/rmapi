@@ -51,6 +51,7 @@ A layer mostly calls the layers above it in the table.
 | templates | laying out a template's `.template` for a page, the widths of its text, and rmapi's versions of the tablet's papers, with the `template` feature | `src/files/template.rs`, `src/files/template/` (below) |
 | library | the offline library | `src/library/` (below) |
 | views | the flat buffers a language binding hands pages and listings over in, with the `bindings` feature; `src/views.rs` documents the layout every buffer shares | `src/views.rs`, `src/views/` |
+| testing | `testing::FakeCloud`, an in-memory cloud that answers a platform's requests and opens its notification sockets, with the `testing` feature; the crate's own tests, the language bindings' testing packages and every benchmark run against it | `src/testing.rs` |
 | command line | the `rmapi` binary | `src/bin/rmapi/` |
 
 ### Where a type is exported
@@ -534,15 +535,15 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
 | kind | where |
 |---|---|
 | unit tests | a `mod tests` at the bottom of a file, or beside it: `src/client/tests.rs`, `src/client/tests/`, `src/library/tests.rs`, `src/library/tests/`, `src/library/files/tests.rs`, `src/library/files/tests/`, `src/library/ledger/tests.rs`, `src/files/page/tests.rs`, `src/files/page/tests/`, `src/files/merge/tests.rs`, `src/files/merge/tests/`, `src/files/edit/tests.rs`, `src/notifications/tests.rs`, `src/platform/native/tests.rs`, `src/error/tests.rs`, `src/views/tests.rs`, `src/files/template/tests.rs`, `src/files/template/tests/` |
-| in-memory cloud | `src/fake.rs` (`FakeCloud`, behind the test platform `TestEnv`); it can fail requests, answer 5xx, lose answers, cut blobs short, and steal or drop root writes |
+| in-memory cloud | `src/testing.rs` (`FakeCloud`, shipped with the `testing` feature, and `src/testing/tests.rs`, its answers); `src/fake.rs` adds what only this crate's tests use: the test platform `TestEnv`, switches that cut blobs short, stall reads, pace batches or drop root writes, and helpers that seed one item per root write |
 | scripted notification sockets | `src/fake_socket.rs` |
 | helpers more than one test module uses | `src/test_support.rs`, `src/test_support/accounts.rs` (a stroke, notebooks in the fake account, stores that fail or wait) |
 | property tests | `src/files/merge/convergence.rs`, `src/library/convergence.rs`, `src/files/page/tests/convergence.rs`, `src/library/stress.rs`; `PROPTEST_CASES` sets the case count |
 | real pages | `../testdata/rm/`, and `../testdata/private/` when present; `../testdata/views/` holds what `src/views/fixtures.rs` reads each of `../testdata/rm/` as |
 | timings | `src/perf.rs`, ignored by default |
-| integration tests | `tests/allocations.rs` (memory used by a large body), `tests/allocation_counts.rs` (blocks and bytes allocated by a listing, a sync, a snapshot and its load, opening, drawing on, closing and merging a page, and a run of page list edits), `tests/keep_allocations.rs` (memory used by a document made offline from a file), `tests/readme.rs` (compiles the README examples), `tests/support/account.rs` (the account in memory they and the benchmarks share) |
+| integration tests | `tests/allocations.rs` (memory used by a large body), `tests/allocation_counts.rs` (blocks and bytes allocated by a listing, a sync, a snapshot and its load, opening, drawing on, closing and merging a page, and a run of page list edits), `tests/keep_allocations.rs` (memory used by a document made offline from a file), `tests/readme.rs` (compiles the README examples), `tests/support/account.rs` (the platform they and the benchmarks share, over `FakeCloud` with its checks off) |
 | fuzzing | `../fuzz/fuzz_targets/`, run with `../fuzz/run.sh`; `src/fuzzing.rs` exposes private parsers and `src/fuzz_seeds.rs` writes the seed corpus |
-| benchmarks | `benches/`, nightly only, checked against `../bench/baseline.json` |
+| benchmarks | `benches/`, nightly only, checked against `../bench/baseline.json`; `benches/network.rs` runs the operations of `../bench/network.json`, which the other languages' network benchmarks share, and fails when one sends a number of requests other than the file's |
 
 ## Lints
 
@@ -582,5 +583,5 @@ with warnings denied (`../.github/workflows/rust-build.yml`).
 6. `src/files/page.rs`, `src/files/page/v6.rs` and `src/files/page/scene.rs`, then
    `src/files/page/editable.rs`, `src/files/page/layer.rs`, `src/files/page/text.rs`,
    `src/files/page/model.rs` and `src/files/page/merge.rs`.
-7. The tests for the code under review, starting from `src/library/tests.rs` and
-   `src/fake.rs`.
+7. The tests for the code under review, starting from `src/library/tests.rs`,
+   `src/testing.rs` and `src/fake.rs`.
