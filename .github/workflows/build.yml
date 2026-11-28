@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rmapi-rs: ${{ steps.pick.outputs['rmapi-rs'] }}
+      rmapi-js: ${{ steps.pick.outputs['rmapi-js'] }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,3 +29,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs['rmapi-rs'] == 'true'
     uses: ./.github/workflows/rust-build.yml
+
+  rmapi-js:
+    needs: changes
+    if: needs.changes.outputs['rmapi-js'] == 'true'
+    uses: ./.github/workflows/js-build.yml

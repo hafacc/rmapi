@@ -14,6 +14,21 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+  - package-ecosystem: cargo
+    directory: /js/rust
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm
+    directory: /js
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: typescript
+        versions: ["7.0.x"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
