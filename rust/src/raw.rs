@@ -42,7 +42,7 @@ use crate::error::{Cause, Error, Result, ValidationError, ValidationErrorKind, r
 use crate::files::FileName;
 #[cfg(doc)]
 use crate::files::{Content, Metadata, PageHighlights, PageMetadata, Template};
-use crate::flight::{Flights, Joined};
+use crate::flight::Flights;
 use crate::hash::{base64, sha256};
 use crate::kind::Kind;
 use crate::platform::{Body, BodyFailure};
@@ -448,7 +448,8 @@ pub struct RawClient<P: Platform> {
     upload_host: Cow<'static, str>,
     /// the blob cache, never locked across an await
     cache: Mutex<BlobCache>,
-    flights: Flights,
+    /// the blob reads in flight
+    flights: Flights<Bytes>,
     /// requests made in the same moment, sent to the platform as one batch
     batches: Coalescer<Request, HashedResponse, P::Error>,
     /// told when the library signs out
@@ -932,22 +933,11 @@ impl<P: Platform> RawClient<P> {
     /// read a blob, sharing the read with others of the same hash
     async fn fetch(&self, file_name: Named<'_>, hash: FileHash) -> Result<Bytes, P> {
         let joined = self.sent_with();
-        loop {
-            match self.flights.join(hash) {
-                Joined::Lead(leading) => {
-                    let fetched = self.fetch_once(file_name, hash, joined).await;
-                    if let Ok(bytes) = &fetched {
-                        leading.landed(bytes);
-                    }
-                    return fetched;
-                }
-                Joined::Follow(following) => {
-                    if let Some(bytes) = following.await {
-                        return Ok(bytes);
-                    }
-                }
-            }
-        }
+        self.flights
+            .share(hash, async || {
+                self.fetch_once(file_name, hash, joined).await
+            })
+            .await
     }
 
     async fn fetch_once(

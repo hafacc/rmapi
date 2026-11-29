@@ -1,38 +1,71 @@
-//! one request per blob, however many readers ask for it at once
+//! one run of a piece of work per blob, however many callers ask for it at once
 
 use crate::entities::FileHash;
 use crate::poison::lock;
-use bytes::Bytes;
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-/// the blob reads in flight, by hash
-#[derive(Debug, Default)]
-pub(crate) struct Flights(Mutex<HashMap<FileHash, Arc<Mutex<Flight>>>>);
+/// the work in flight, by hash, each giving a `Value`
+#[derive(Debug)]
+pub(crate) struct Flights<Value>(Mutex<HashMap<FileHash, Arc<Mutex<Flight<Value>>>>>);
 
-#[derive(Debug, Default)]
-struct Flight {
+impl<Value> Default for Flights<Value> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+#[derive(Debug)]
+struct Flight<Value> {
     done: bool,
-    /// what the read brought back; `None` once done means it failed or was dropped
-    bytes: Option<Bytes>,
+    /// what the work gave; `None` once done means it failed or was dropped
+    value: Option<Value>,
     waiters: Vec<Waker>,
 }
 
-/// whether a reader of a blob fetches it or waits for the reader that is
-pub(crate) enum Joined<'flights> {
-    Lead(Leading<'flights>),
-    Follow(Following),
+/// whether a caller does the work for a blob or waits for the caller that is
+enum Joined<'flights, Value> {
+    Lead(Leading<'flights, Value>),
+    Follow(Following<Value>),
 }
 
-impl Flights {
-    pub(crate) fn join(&self, hash: FileHash) -> Joined<'_> {
+impl<Value: Clone> Flights<Value> {
+    /// the value of `work` for `hash`, run once for every caller asking at the same time; a
+    /// caller whose leader fails runs it again itself
+    pub(crate) async fn share<Error>(
+        &self,
+        hash: FileHash,
+        work: impl AsyncFnOnce() -> Result<Value, Error>,
+    ) -> Result<Value, Error> {
+        let leading = loop {
+            match self.join(hash) {
+                Joined::Lead(leading) => break leading,
+                Joined::Follow(following) => {
+                    if let Some(value) = following.await {
+                        return Ok(value);
+                    }
+                }
+            }
+        };
+        let done = work().await;
+        if let Ok(value) = &done {
+            leading.landed(value.clone());
+        }
+        done
+    }
+
+    fn join(&self, hash: FileHash) -> Joined<'_, Value> {
         let mut flights = lock(&self.0);
         if let Some(flight) = flights.get(&hash) {
             Joined::Follow(Following(Arc::clone(flight)))
         } else {
-            let flight = Arc::new(Mutex::new(Flight::default()));
+            let flight = Arc::new(Mutex::new(Flight {
+                done: false,
+                value: None,
+                waiters: Vec::new(),
+            }));
             flights.insert(hash, Arc::clone(&flight));
             Joined::Lead(Leading {
                 flights: self,
@@ -43,21 +76,21 @@ impl Flights {
     }
 }
 
-/// the one read of a blob, which releases its waiters when dropped
-pub(crate) struct Leading<'flights> {
-    flights: &'flights Flights,
+/// the one run of the work for a blob, which releases its waiters when dropped
+struct Leading<'flights, Value> {
+    flights: &'flights Flights<Value>,
     hash: FileHash,
-    flight: Arc<Mutex<Flight>>,
+    flight: Arc<Mutex<Flight<Value>>>,
 }
 
-impl Leading<'_> {
-    /// give what was read to everyone waiting
-    pub(crate) fn landed(self, bytes: &Bytes) {
-        lock(&self.flight).bytes = Some(bytes.clone());
+impl<Value> Leading<'_, Value> {
+    /// give what the work gave to everyone waiting
+    fn landed(self, value: Value) {
+        lock(&self.flight).value = Some(value);
     }
 }
 
-impl Drop for Leading<'_> {
+impl<Value> Drop for Leading<'_, Value> {
     fn drop(&mut self) {
         lock(&self.flights.0).remove(&self.hash);
         let waiters = {
@@ -71,16 +104,16 @@ impl Drop for Leading<'_> {
     }
 }
 
-/// a wait for another reader's read, giving the bytes or `None` if it failed
-pub(crate) struct Following(Arc<Mutex<Flight>>);
+/// a wait for another caller's work, giving its value or `None` if it failed
+struct Following<Value>(Arc<Mutex<Flight<Value>>>);
 
-impl Future for Following {
-    type Output = Option<Bytes>;
+impl<Value: Clone> Future for Following<Value> {
+    type Output = Option<Value>;
 
-    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Bytes>> {
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Value>> {
         let mut flight = lock(&self.0);
         if flight.done {
-            Poll::Ready(flight.bytes.clone())
+            Poll::Ready(flight.value.clone())
         } else {
             if !flight
                 .waiters
