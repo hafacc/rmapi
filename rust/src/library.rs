@@ -154,6 +154,7 @@ use crate::client::Client;
 use crate::coalesce::{Coalescer, Failure};
 use crate::entities::{BodyKind, FileHash, ItemFile, ItemId};
 use crate::error::Error;
+use crate::flight::Flights;
 use crate::platform::{Blob, Platform, Store as _};
 use crate::poison::lock;
 use bytes::Bytes;
@@ -240,6 +241,8 @@ pub struct Library<P: Platform> {
     held: Coalescer<FileHash, bool, Option<P::Error>>,
     /// blobs stored together, sent as one call
     kept: Coalescer<Blob, (), Option<P::Error>>,
+    /// pages being put in the store, each read from the account once until it is stored
+    mirroring: Flights<()>,
     stamps: StampSource,
     /// the lock on the state, not held across an await
     state: Mutex<State>,

@@ -518,12 +518,18 @@ impl<P: Platform> Library<P> {
 
     /// put one page in the store, unless it is there
     async fn mirror_page(&self, id: ItemId, page: PageId, hash: FileHash) -> SyncResult<(), P> {
-        if !self.holds(hash).await? {
-            let name = FileName::Page(page);
-            let bytes = self.client.raw().file_blob(id, &name, hash).await?;
-            self.keep(hash, bytes).await?;
-        }
-        Ok(())
+        // shared until the page is stored, so another document's same page does not miss
+        // the store while the write is landing and read it again
+        self.mirroring
+            .share(hash, async || {
+                if !self.holds(hash).await? {
+                    let name = FileName::Page(page);
+                    let bytes = self.client.raw().file_blob(id, &name, hash).await?;
+                    self.keep(hash, bytes).await?;
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -911,4 +917,109 @@ pub(super) fn landed(projected: &Tree, outcome: &CommitOutcome) -> Tree {
         });
     }
     landed
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::entities::{FileHash, PageId};
+    use crate::fake::{FakeCloud, Unreachable};
+    use crate::library::LibraryOptions;
+    use crate::library::tests::{reopen, this_install};
+    use crate::platform::{Blob, MemoryStore, SavedState, Store};
+    use crate::test_support::insert_notebook;
+    use bytes::Bytes;
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// a memory store whose puts of one blob wait, before storing it, until the test opens them
+    #[derive(Debug)]
+    struct GatedStore {
+        blobs: MemoryStore<Unreachable>,
+        gated: FileHash,
+        /// whether a put of the gated blob has begun
+        entered: AtomicBool,
+        /// whether puts of the gated blob may store it
+        open: AtomicBool,
+    }
+
+    impl Store for GatedStore {
+        type Error = Unreachable;
+
+        async fn has(&self, hashes: &[FileHash]) -> Result<Vec<bool>, Unreachable> {
+            self.blobs.has(hashes).await
+        }
+
+        async fn get(&self, hash: FileHash) -> Result<Option<Bytes>, Unreachable> {
+            self.blobs.get(hash).await
+        }
+
+        async fn put(&self, blobs: &[Blob]) -> Result<(), Unreachable> {
+            if blobs.iter().any(|blob| blob.hash() == self.gated) {
+                self.entered.store(true, Ordering::SeqCst);
+                while !self.open.load(Ordering::SeqCst) {
+                    tokio::task::yield_now().await;
+                }
+            }
+            self.blobs.put(blobs).await
+        }
+
+        async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
+            self.blobs.retain(keep).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_is_read_once_while_its_store_write_lands() {
+        let cloud = FakeCloud::default();
+        let page = b"the bytes of a drawn page".to_vec();
+        let first = insert_notebook(&cloud, "first", &[("p0", Some(page.clone()))]);
+        let second = insert_notebook(&cloud, "second", &[("q0", Some(page.clone()))]);
+        let hash = FileHash::of(&page);
+        let store = GatedStore {
+            blobs: MemoryStore::new(),
+            gated: hash,
+            entered: AtomicBool::new(false),
+            open: AtomicBool::new(false),
+        };
+        let options = LibraryOptions::default();
+        let library = reopen(
+            &cloud,
+            &store,
+            &SavedState::default(),
+            &options,
+            this_install(),
+        );
+        let before = cloud.traffic().blob_reads;
+
+        // the second document's same page is mirrored while the first one's write is landing
+        let first_mirror = library.mirror_page(first, PageId::named("p0"), hash);
+        let second_mirror = async {
+            while !store.entered.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+            let mirrored = library.mirror_page(second, PageId::named("q0"), hash);
+            let opening = async {
+                for _ in 0..1_000 {
+                    if cloud.traffic().blob_reads > before + 1 {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                store.open.store(true, Ordering::SeqCst);
+            };
+            tokio::join!(mirrored, opening).0
+        };
+        let (first_mirrored, second_mirrored) = tokio::join!(first_mirror, second_mirror);
+        first_mirrored.unwrap();
+        second_mirrored.unwrap();
+        assert_eq!(
+            cloud.traffic().blob_reads - before,
+            1,
+            "the page was read once"
+        );
+        assert_eq!(
+            store.blobs.get(hash).await.unwrap(),
+            Some(Bytes::from(page))
+        );
+    }
 }

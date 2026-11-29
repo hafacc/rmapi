@@ -6,6 +6,12 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- A library's first sync no longer downloads a page twice when two notebooks hold the same
+  page and the store is slow to write it: the second notebook waits for the page to be
+  stored instead of reading it from the account again.
+
 ## [0.1.2] - 2026-11-28
 
 ### Added

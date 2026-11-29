@@ -8,6 +8,7 @@ use crate::client::Client;
 use crate::coalesce::Coalescer;
 #[cfg(test)]
 use crate::entities::InstallId;
+use crate::flight::Flights;
 use crate::platform::{Platform, SavedState, StateStore as _};
 use std::error::Error as StdError;
 use std::fmt::{self, Debug, Display, Formatter};
@@ -248,6 +249,7 @@ impl<P: Platform> Library<P> {
             client,
             held: Coalescer::new(max_batch),
             kept: Coalescer::new(max_batch),
+            mirroring: Flights::default(),
             stamps,
             state: Mutex::new(State {
                 ledger,
