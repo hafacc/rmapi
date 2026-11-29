@@ -6,6 +6,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-29
+
 ### Fixed
 
 - A library's first sync no longer downloads a page twice when two notebooks hold the same
