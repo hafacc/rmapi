@@ -24,3 +24,6 @@ fi
 if touched '^(js/|Cargo\.toml$|\.github/lints-agree\.py$|\.github/workflows/js-build\.yml$)'; then
   echo rmapi-js
 fi
+if touched '^(kotlin/|jitpack\.yml$|Cargo\.toml$|\.github/lints-agree\.py$|\.github/workflows/kt-build\.yml$)'; then
+  echo rmapi-kt
+fi

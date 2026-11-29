@@ -16,6 +16,7 @@ jobs:
     outputs:
       rmapi-rs: ${{ steps.pick.outputs['rmapi-rs'] }}
       rmapi-js: ${{ steps.pick.outputs['rmapi-js'] }}
+      rmapi-kt: ${{ steps.pick.outputs['rmapi-kt'] }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,3 +35,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs['rmapi-js'] == 'true'
     uses: ./.github/workflows/js-build.yml
+
+  rmapi-kt:
+    needs: changes
+    if: needs.changes.outputs['rmapi-kt'] == 'true'
+    uses: ./.github/workflows/kt-build.yml

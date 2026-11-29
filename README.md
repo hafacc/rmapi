@@ -4,6 +4,7 @@
 [![crates.io](https://img.shields.io/crates/v/rmapi-rs)](https://crates.io/crates/rmapi-rs)
 [![docs.rs](https://img.shields.io/docsrs/rmapi-rs)](https://docs.rs/rmapi-rs)
 [![npm](https://img.shields.io/npm/v/rmapi-js)](https://www.npmjs.com/package/rmapi-js)
+[![jitpack](https://jitpack.io/v/hafacc/rmapi.svg)](https://jitpack.io/#hafacc/rmapi)
 [![license](https://img.shields.io/github/license/hafacc/rmapi)](LICENSE)
 
 A client for the reMarkable cloud, in Rust, with bindings for other languages: list, read,
@@ -14,6 +15,7 @@ read, edit and merge `.rm` pages.
 |---|---|---|
 | [rmapi-rs](rust/) | Rust | `cargo add rmapi-rs`, imported as `rmapi` |
 | [rmapi-js](js/) | JavaScript, compiled to WebAssembly | `npm install rmapi-js` |
+| [rmapi-kt](kotlin/) | Kotlin, for Android | from JitPack, see [kotlin/README.md](kotlin/README.md) |
 
 The `rmapi` command line installs with `cargo install rmapi-rs --features cli`.
 
@@ -103,6 +105,7 @@ rust/       rmapi-rs
 fuzz/       its fuzz targets
 bench/      the baseline its benchmarks are checked against
 js/         rmapi-js
+kotlin/     rmapi-kt
 docs/       design notes, and how to release
 testdata/   pages shared by every package
 ```
