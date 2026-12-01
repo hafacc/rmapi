@@ -7,6 +7,8 @@ from `hafacc/rmapi-kt` and are listed on that repository's releases page.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-01
+
 - Fixed: an Android app still crashed on start with 0.8.1 from JitPack, which dropped that
   release's fix; Gradle now resolves JNA to its Android library.
 
