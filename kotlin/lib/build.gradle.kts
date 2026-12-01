@@ -521,3 +521,27 @@ tasks.withType<GenerateModuleMetadata>().matching { it.name.contains("KotlinMult
         file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(module)) + "\n")
     }
 }
+
+// The Kotlin plugin drops the @aar of the JNA dependency from the Android module metadata,
+// which then resolves to the desktop jar, with no native library for Android
+tasks.withType<GenerateModuleMetadata>().matching { it.name.contains("AndroidPublication") }.configureEach {
+    doLast {
+        val file = outputFile.get().asFile
+        @Suppress("UNCHECKED_CAST")
+        val module = JsonSlurper().parse(file) as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val variants = module["variants"] as List<Map<String, Any?>>
+        val jnaAar = mapOf("artifactSelector" to mapOf("name" to "jna", "type" to "aar", "extension" to "aar"))
+        var patched = 0
+        for (variant in variants) {
+            @Suppress("UNCHECKED_CAST")
+            val dependencies = variant["dependencies"] as? List<MutableMap<String, Any?>> ?: continue
+            for (dependency in dependencies.filter { it["module"] == "jna" }) {
+                dependency["thirdPartyCompatibility"] = jnaAar
+                patched += 1
+            }
+        }
+        check(patched > 0) { "no JNA dependency in ${file.name} to point at its aar" }
+        file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(module)) + "\n")
+    }
+}
