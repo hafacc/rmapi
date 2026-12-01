@@ -12,29 +12,20 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
+# pull requests read main's caches; saving their own would evict them
 jobs:
-  build:
-
+  features:
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v7
-    # the runner's own Rust can be older than the crate's rust-version, which tracks stable.
-    # The wasm target: the point of the platform trait is that the core needs no http client,
-    # no clock, and no runtime; feature-gated code that only ever builds with defaults on rots
-    # quietly
+    # the runner's own Rust can be older than the crate's rust-version, which tracks stable
     - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
       with:
         toolchain: stable
-        components: clippy, rustfmt, llvm-tools-preview
-        targets: wasm32-unknown-unknown
-    # docs.rs builds with nightly
-    - name: Install nightly
-      run: rustup toolchain install nightly --profile minimal
+        components: rustfmt
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
       with:
-        tool: cargo-llvm-cov
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
       with:
         tool: cargo-hack
@@ -44,6 +35,28 @@ jobs:
       run: cargo hack --each-feature --no-dev-deps check --verbose -p rmapi-rs
       env:
         RUSTFLAGS: -D warnings
+    - name: Check formatting
+      run: cargo fmt --verbose --check
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    # the runner's own Rust can be older than the crate's rust-version, which tracks stable.
+    # The wasm target: the point of the platform trait is that the core needs no http client,
+    # no clock, and no runtime; feature-gated code that only ever builds with defaults on rots
+    # quietly
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+        components: clippy
+        targets: wasm32-unknown-unknown
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      with:
+        tool: cargo-hack
     # no features, the default ones, each feature alone, and all of them
     - name: Run lints on every feature on its own
       run: cargo hack --each-feature clippy --verbose -p rmapi-rs --lib --bins --tests --examples -- -D warnings
@@ -51,8 +64,34 @@ jobs:
       run: cargo clippy --verbose -p rmapi-rs --target wasm32-unknown-unknown --no-default-features -- -D warnings
     - name: Run lints on the client, library, page codec, templates and archives on wasm
       run: cargo clippy --verbose -p rmapi-rs --target wasm32-unknown-unknown --no-default-features --features default-platform,client,library,page,template,archive,bindings -- -D warnings
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+        components: llvm-tools-preview
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      with:
+        tool: cargo-llvm-cov
     - name: Run tests with coverage
       run: cargo llvm-cov --verbose -p rmapi-rs --all-features --fail-under-lines 90
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     # cargo-llvm-cov leaves doc tests out
     - name: Run the doc examples
       run: cargo test --verbose --doc -p rmapi-rs --all-features
@@ -61,6 +100,23 @@ jobs:
       run: cargo test --verbose -p rmapi-rs --no-default-features
     - name: Run tests with the features the README names for a platform of your own
       run: cargo test --verbose -p rmapi-rs --no-default-features --features client,library,page
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+    # docs.rs builds with nightly
+    - name: Install nightly
+      run: rustup toolchain install nightly --profile minimal
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      with:
+        tool: cargo-hack
     - name: Check docs
       run: RUSTDOCFLAGS="-D warnings" cargo doc --verbose --workspace --all-features --no-deps
     - name: Check docs on every feature on its own
@@ -77,8 +133,6 @@ jobs:
       run: cargo +nightly doc --verbose -p rmapi-rs --all-features --no-deps
       env:
         RUSTDOCFLAGS: --cfg docsrs -D warnings
-    - name: Check formatting
-      run: cargo fmt --verbose --check
 
   # the fuzz targets, and the module of the crate only they see, run for real in rust-long.yml
   fuzz:
@@ -91,6 +145,7 @@ jobs:
         components: clippy, rustfmt
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
         workspaces: fuzz
     - name: Check the fuzz targets compile
       run: cargo check --verbose --locked --manifest-path fuzz/Cargo.toml
@@ -112,6 +167,8 @@ jobs:
     - name: Install nightly Rust
       run: rustup toolchain install nightly --profile minimal --component clippy
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - name: Lint the benchmarks
       run: cargo +nightly clippy --verbose --locked -p rmapi-rs --benches --features bindings,testing -- -D warnings
 

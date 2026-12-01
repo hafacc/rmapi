@@ -34,6 +34,8 @@ jobs:
       with:
         toolchain: stable
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - name: Run every property test, and the ignored long ones, with many cases
       # quoted: the trailing colon would otherwise make the line a mapping
       run: "cargo test --release --all-features --lib -- --include-ignored --skip perf::"
@@ -51,6 +53,7 @@ jobs:
       run: rustup toolchain install nightly --profile minimal
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
         workspaces: fuzz
     - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
       with:
