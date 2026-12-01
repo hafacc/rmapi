@@ -1,0 +1,97 @@
+name: kt-build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: kotlin
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      # the build makes ffi/ a host library and generates its Kotlin from it
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: kotlin/ffi
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Lint the bindings
+        working-directory: kotlin/ffi
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
+      - name: Check the lints are the crate's
+        working-directory: .
+        run: python3 .github/lints-agree.py kotlin/ffi/Cargo.toml
+      - name: Test the bindings
+        working-directory: kotlin/ffi
+        run: cargo test --locked --workspace
+      # build, detekt, docs, and the tests against the host library through JNA; the Android
+      # target is the job below
+      - run: ./gradlew build -Prmapi.android=false
+      - name: Keep the fake cloud out of rmapi-kt's library
+        run: |
+          test -f ffi/target/debug/librmapi_ffi_testing.so
+          ! nm ffi/target/debug/librmapi_ffi.so | grep -qi fakecloud
+
+  # The Android target: the AAR built, linted and documented, and the device test's APK
+  # assembled, then everything published as JitPack does for a tag, by the script
+  # jitpack.yml runs, so the two cannot drift. The device test needs an emulator, and is
+  # run by hand (kotlin/README.md).
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: kotlin/ffi
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Publish as JitPack does
+        working-directory: .
+        env:
+          VERSION: rmapi-kt-v0.0.0-ci
+        run: |
+          install=$(sed -n '/^install:/,$ s/^  - //p' jitpack.yml)
+          test -n "$install"
+          sh -ec "$install"
+          aar=$(ls ~/.m2/repository/com/github/hafacc/rmapi/rmapi-kt-android/rmapi-kt-v0.0.0-ci/*.aar)
+          jar=~/.m2/repository/com/github/hafacc/rmapi/rmapi-kt-testing/rmapi-kt-v0.0.0-ci/rmapi-kt-testing-rmapi-kt-v0.0.0-ci.jar
+          # each ABI's core in the AAR, and the fake cloud only in rmapi-kt-testing's jar
+          for abi in arm64-v8a x86_64; do
+            unzip -l "$aar" | grep -q "jni/$abi/librmapi_ffi.so"
+            unzip -l "$jar" | grep -q "lib/$abi/librmapi_ffi_testing.so"
+          done
+          ! unzip -l "$aar" | grep -q rmapi_ffi_testing
+      - run: ./gradlew :lib:build :lib:assembleAndroidDeviceTest -Prmapi.abis=x86_64
+
+  # licenses, advisories, duplicate versions and sources of the bindings' dependencies; see
+  # ffi/deny.toml
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: kotlin/ffi/Cargo.toml

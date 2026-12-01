@@ -1,0 +1,79 @@
+# Cut an rmapi-kt release: bump + changelog + tag rmapi-kt-v<version>, then dispatch kt-release off the tag.
+name: kt-cut
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type"
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions: {}
+
+jobs:
+  gate:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kt-build.yml
+
+  cut:
+    needs: gate
+    runs-on: ubuntu-latest
+    # one cut at a time, across the packages, so each commits onto the main the last one pushed;
+    # a queue, since a group otherwise keeps only one waiting run and cancels the one before it
+    concurrency:
+      group: cut
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write # push the bump + tag
+      actions: write # dispatch release
+    defaults:
+      run:
+        working-directory: kotlin
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main # the tip now, which another package's cut may have moved since the build
+          fetch-depth: 0 # the changes since the built commit
+      - name: Check main has not changed rmapi-kt since its build
+        working-directory: .
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "a cut runs on main, not $GITHUB_REF" >&2
+            exit 1
+          fi
+          if bash .github/changed.sh "$GITHUB_SHA" | grep -qxF rmapi-kt; then
+            echo "main has changed rmapi-kt since the build of $GITHUB_SHA; cut again" >&2
+            exit 1
+          fi
+      - name: Bump, tag, and trigger release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(grep -oP '^rmapi.version=\K.*' gradle.properties)
+          IFS='.' read -r major minor patch <<< "$current"
+          case "${{ inputs.bump }}" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          version="${major}.${minor}.${patch}"
+          tag="rmapi-kt-v${version}"
+          sed -i "s/^rmapi.version=.*/rmapi.version=${version}/" gradle.properties
+          grep -qx '## \[Unreleased\]' CHANGELOG.md
+          sed -i "s/^## \[Unreleased\]$/&\n\n## [${version}] - $(date -u +%F)/" CHANGELOG.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add gradle.properties CHANGELOG.md
+          git commit -m "chore(kotlin): release rmapi-kt ${version}"
+          # branch first, tag second (never --follow-tags): a moved main is rejected before the tag exists
+          git push origin HEAD:main
+          git tag -a "${tag}" -m "rmapi-kt ${version}"
+          git push origin "${tag}"
+          # token-pushed tags don't fire on:push, so dispatch instead
+          gh workflow run kt-release.yml --ref main -f tag="${tag}"

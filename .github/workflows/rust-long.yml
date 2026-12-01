@@ -1,6 +1,6 @@
 # The long runs for rmapi-rs: property tests with many more cases, the many-replica stress
-# tests, and every fuzz target for a few minutes; and cargo-deny, so an advisory published
-# since the last push to rust/ is seen. Weekly, and by hand.
+# tests, and every fuzz target for a few minutes; and cargo-deny on the crate and both
+# bindings, so an advisory published since their last push is seen. Weekly, and by hand.
 name: rust-long
 
 on:
@@ -15,6 +15,9 @@ on:
         description: "seconds per fuzz target"
         default: "300"
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -27,8 +30,10 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     # the runner's own Rust can be older than the crate's rust-version
-    - uses: dtolnay/rust-toolchain@stable
-    - uses: Swatinem/rust-cache@v2
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+      with:
+        toolchain: stable
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
     - name: Run every property test, and the ignored long ones, with many cases
       # quoted: the trailing colon would otherwise make the line a mapping
       run: "cargo test --release --all-features --lib -- --include-ignored --skip perf::"
@@ -44,10 +49,12 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install nightly
       run: rustup toolchain install nightly --profile minimal
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: fuzz
-    - uses: taiki-e/install-action@cargo-fuzz
+    - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+      with:
+        tool: cargo-fuzz
     # each run starts from what the runs before it found, not from the seeds alone
     - uses: actions/cache@v6
       with:
@@ -63,9 +70,16 @@ jobs:
         name: fuzz-artifacts
         path: fuzz/artifacts
 
-  # licenses, advisories, duplicate versions and sources of every dependency; see deny.toml
+  # licenses, advisories, duplicate versions and sources of every dependency of the crate and
+  # of each binding; see each deny.toml
   deny:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [Cargo.toml, js/rust/Cargo.toml, kotlin/ffi/Cargo.toml]
     steps:
     - uses: actions/checkout@v7
-    - uses: EmbarkStudios/cargo-deny-action@v2
+    - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      with:
+        manifest-path: ${{ matrix.manifest }}
