@@ -547,8 +547,7 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
 
 ## Lints
 
-The lint table is `[workspace.lints]` in `../Cargo.toml`, and every crate of the
-workspace inherits it.
+The lint table is `[lints]` in `Cargo.toml`.
 It turns on clippy's `pedantic`, `nursery` and `cargo` groups, the restriction lints the
 code holds to, and rustc's and rustdoc's optional lints.
 A lint left off has a comment above it in the table that gives the reason.

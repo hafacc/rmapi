@@ -1,6 +1,6 @@
-"""Check that a binding crate's lint table is the workspace's in Cargo.toml.
+"""Check that a binding crate's lint table is the one in rust/Cargo.toml.
 
-The bindings are workspaces of their own, so they cannot inherit `[workspace.lints]`; each
+The bindings are workspaces of their own, so they cannot inherit the crate's `[lints]`; each
 keeps a copy, as its `[lints]`, or as its own `[workspace.lints]` where it has several crates,
 and this fails when a copy has drifted. Run from the repository root with the binding
 manifests to check, e.g. `python3 .github/lints-agree.py js/rust/Cargo.toml`.
@@ -18,8 +18,8 @@ def load(path: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    """Compare each manifest's `[lints]` with the root's `[workspace.lints]`."""
-    shared: dict[str, Any] = load("Cargo.toml")["workspace"]["lints"]
+    """Compare each manifest's `[lints]` with the crate's."""
+    shared: dict[str, Any] = load("rust/Cargo.toml")["lints"]
     failed = False
     for manifest in sys.argv[1:]:
         loaded = load(manifest)
@@ -34,7 +34,7 @@ def main() -> int:
                     failed = True
                     print(
                         f"{manifest}: {tool}::{lint} is {have.get(lint)!r}, "
-                        f"Cargo.toml has {want.get(lint)!r}"
+                        f"rust/Cargo.toml has {want.get(lint)!r}"
                     )
     return 1 if failed else 0
 

@@ -39,7 +39,7 @@ jobs:
           cargo clippy --locked -p rmapi-wasm --target wasm32-unknown-unknown -- -D warnings
           cargo clippy --locked -p rmapi-wasm-testing --target wasm32-unknown-unknown -- -D warnings
           RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --target wasm32-unknown-unknown
-      - name: Check the lints are the workspace's
+      - name: Check the lints are the crate's
         working-directory: .
         run: python3 .github/lints-agree.py js/rust/Cargo.toml
       - run: bun install --frozen-lockfile
