@@ -1,6 +1,0 @@
-.gradle/
-.kotlin/
-build/
-!gradle-wrapper.jar
-local.properties
-/ffi/target/

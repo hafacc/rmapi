@@ -19,6 +19,7 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          submodules: true
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

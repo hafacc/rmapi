@@ -40,3 +40,33 @@ jobs:
     needs: changes
     if: needs.changes.outputs['rmapi-kt'] == 'true'
     uses: ./.github/workflows/kt-build.yml
+
+  # rmapi-kt's main follows the submodule commit main has built, so JitPack's view of the
+  # repository is always one this repository tested
+  rmapi-kt-main:
+    needs: [changes, rmapi-kt]
+    if: github.event_name == 'push' && needs.changes.outputs['rmapi-kt'] == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: rmapi-kt-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0 # the submodule's history, to tell which of its branches main now holds
+      # fast-forward only: a push that would move it back or aside fails. Then each branch main
+      # now holds is deleted, as a merge would
+      - env:
+          RMAPI_KT_DEPLOY_KEY: ${{ secrets.RMAPI_KT_DEPLOY_KEY }}
+        run: |
+          bash .github/push-rmapi-kt.sh HEAD:refs/heads/main
+          merged=()
+          while read -r commit ref; do
+            if [ "$ref" != refs/heads/main ] && git -C kotlin merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+              merged+=(":$ref")
+            fi
+          done < <(git -C kotlin ls-remote --heads https://github.com/hafacc/rmapi-kt.git)
+          if [ ${#merged[@]} -gt 0 ]; then
+            bash .github/push-rmapi-kt.sh "${merged[@]}"
+          fi

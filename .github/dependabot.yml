@@ -20,12 +20,6 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-  - package-ecosystem: cargo
-    directory: /kotlin/ffi
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
   - package-ecosystem: npm
     directory: /js
     schedule:
@@ -35,12 +29,6 @@ updates:
     ignore:
       - dependency-name: typescript
         versions: ["7.0.x"]
-  - package-ecosystem: gradle
-    directory: /kotlin
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

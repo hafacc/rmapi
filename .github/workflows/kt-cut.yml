@@ -1,4 +1,6 @@
-# Cut an rmapi-kt release: bump + changelog + tag rmapi-kt-v<version>, then dispatch kt-release off the tag.
+# Cut an rmapi-kt release: bump + changelog in the kotlin submodule, pushed to hafacc/rmapi-kt
+# and tagged <version> there for JitPack, then committed here, tagged rmapi-kt-v<version>, and
+# kt-release dispatched off the tag.
 name: kt-cut
 on:
   workflow_dispatch:
@@ -40,6 +42,7 @@ jobs:
         with:
           ref: main # the tip now, which another package's cut may have moved since the build
           fetch-depth: 0 # the changes since the built commit
+          submodules: true
       - name: Check main has not changed rmapi-kt since its build
         working-directory: .
         run: |
@@ -54,6 +57,7 @@ jobs:
       - name: Bump, tag, and trigger release
         env:
           GH_TOKEN: ${{ github.token }}
+          RMAPI_KT_DEPLOY_KEY: ${{ secrets.RMAPI_KT_DEPLOY_KEY }}
         run: |
           current=$(grep -oP '^rmapi.version=\K.*' gradle.properties)
           IFS='.' read -r major minor patch <<< "$current"
@@ -67,13 +71,23 @@ jobs:
           sed -i "s/^rmapi.version=.*/rmapi.version=${version}/" gradle.properties
           grep -qx '## \[Unreleased\]' CHANGELOG.md
           sed -i "s/^## \[Unreleased\]$/&\n\n## [${version}] - $(date -u +%F)/" CHANGELOG.md
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for repo in . ..; do
+            git -C "$repo" config user.name "github-actions[bot]"
+            git -C "$repo" config user.email "github-actions[bot]@users.noreply.github.com"
+          done
           git add gradle.properties CHANGELOG.md
-          git commit -m "chore(kotlin): release rmapi-kt ${version}"
+          git commit -m "chore: release rmapi-kt ${version}"
+          git -C .. add kotlin
+          git -C .. commit -m "chore(kotlin): release rmapi-kt ${version}"
+          # the commit reaches rmapi-kt before main here points at it, on a branch that leaves
+          # rmapi-kt's main alone if the push here is rejected
+          bash ../.github/push-rmapi-kt.sh "HEAD:refs/heads/release-${version}"
           # branch first, tag second (never --follow-tags): a moved main is rejected before the tag exists
-          git push origin HEAD:main
-          git tag -a "${tag}" -m "rmapi-kt ${version}"
-          git push origin "${tag}"
+          git -C .. push origin HEAD:main
+          bash ../.github/push-rmapi-kt.sh HEAD:refs/heads/main ":refs/heads/release-${version}"
+          git tag -a "${version}" -m "rmapi-kt ${version}"
+          bash ../.github/push-rmapi-kt.sh "refs/tags/${version}"
+          git -C .. tag -a "${tag}" -m "rmapi-kt ${version}"
+          git -C .. push origin "${tag}"
           # token-pushed tags don't fire on:push, so dispatch instead
           gh workflow run kt-release.yml --ref main -f tag="${tag}"
