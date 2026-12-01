@@ -7,6 +7,9 @@ from `hafacc/rmapi-kt` and are listed on that repository's releases page.
 
 ## [Unreleased]
 
+- Fixed: an Android app crashed on start, because Gradle resolved JNA, which rmapi-kt calls
+  the Rust core through, to its desktop jar instead of its Android library.
+
 ## [0.8.0] - 2026-12-01
 
 - **Breaking:** every operation now runs through the Rust core, rmapi-rs, so rmapi-kt reads,
