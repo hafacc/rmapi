@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [15.0.0] - 2026-12-01
+
 - **Breaking:** Every call now runs the Rust core of the rmapi monorepo,
   compiled to WebAssembly, and the pure TypeScript implementation is gone. The
   module loads on import with a top-level `await`; `rmapi-js/lazy` exports the
@@ -798,7 +800,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[unreleased]: https://github.com/hafacc/rmapi/compare/rmapi-js-v14.4.0...HEAD
+[unreleased]: https://github.com/hafacc/rmapi/compare/rmapi-js-v15.0.0...HEAD
+[15.0.0]: https://github.com/hafacc/rmapi/compare/rmapi-js-v14.4.0...rmapi-js-v15.0.0
 [14.4.0]: https://github.com/erikbrinkman/rmapi-js/compare/v14.3.0...v14.4.0
 [14.3.0]: https://github.com/erikbrinkman/rmapi-js/compare/v14.2.0...v14.3.0
 [14.2.0]: https://github.com/erikbrinkman/rmapi-js/compare/v14.1.0...v14.2.0
