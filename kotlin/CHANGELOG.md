@@ -7,6 +7,8 @@ from `hafacc/rmapi-kt` and are listed on that repository's releases page.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
 - **Breaking:** every operation now runs through the Rust core, rmapi-rs, so rmapi-kt reads,
   writes, merges and syncs exactly as rmapi-rs and rmapi-js do. The API follows rmapi-rs, as
   suspend functions, Flows and exceptions; the items below give each change.
