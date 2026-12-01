@@ -1,0 +1,89 @@
+# Publish a tagged rmapi-js release to npm, then the GitHub release; keep the name js-release.yml for npm trusted publishing.
+name: js-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. rmapi-js-v0.3.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+defaults:
+  run:
+    working-directory: js
+
+jobs:
+  # the install and build run with no publish or write token; publish takes the packed tarball
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Check the tag names this version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in
+            rmapi-js-v*) ;;
+            *) echo "not an rmapi-js tag: $TAG" >&2; exit 1 ;;
+          esac
+          version=$(jq -r .version package.json)
+          if [ "${TAG#rmapi-js-v}" != "$version" ]; then
+            echo "$TAG does not match version $version in js/package.json" >&2
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # the runner's own Rust can be older than the crates' rust-version
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: wasm-pack
+      - run: bun install --frozen-lockfile
+      - run: bun run build:wasm
+      - run: bun export
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: js/rmapi-js-*.tgz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # trusted publishing to npm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0 # the earlier rmapi-js tags, for the release notes
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: js
+      # node 24 ships npm 11.x, required for OIDC trusted publishing
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm publish ./rmapi-js-*.tgz --provenance --access public --ignore-scripts
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # notes since this package's last release, not whichever package tagged last
+          previous=$(git tag --list 'rmapi-js-v*' --sort=-v:refname | grep -vxF "${TAG}" | head -n 1 || true)
+          gh release create "${TAG}" --title "rmapi-js ${TAG#rmapi-js-v}" --generate-notes --verify-tag ${previous:+--notes-start-tag "${previous}"}

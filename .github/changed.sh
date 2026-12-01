@@ -21,3 +21,6 @@ touched() {
 if touched '^(rust/|bench/|fuzz/|README\.md$|Cargo\.(toml|lock)$|deny\.toml$|clippy\.toml$|\.github/workflows/rust-build\.yml$)'; then
   echo rmapi-rs
 fi
+if touched '^(js/|Cargo\.toml$|\.github/lints-agree\.py$|\.github/workflows/js-build\.yml$)'; then
+  echo rmapi-js
+fi

@@ -1,0 +1,3 @@
+# wasm SIMD, which every engine rmapi-js runs on supports, and which sha2 hashes with
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

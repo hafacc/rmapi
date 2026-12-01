@@ -1,0 +1,13 @@
+{
+  "entryPoints": ["src/index.ts", "src/test-cloud.ts"],
+  "sourceLinkTemplate": "https://github.com/hafacc/rmapi/blob/{gitRevision}/{path}#L{line}",
+  "out": "docs",
+  "excludeInternal": true,
+  "excludeProtected": true,
+  "exclude": ["node_modules/**"],
+  "cleanOutputDir": true,
+  "validation": true,
+  "githubPages": true,
+  "treatWarningsAsErrors": true,
+  "intentionallyNotExported": ["Same", "Reading", "LastingId"]
+}
