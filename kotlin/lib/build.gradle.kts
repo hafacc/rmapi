@@ -522,26 +522,18 @@ tasks.withType<GenerateModuleMetadata>().matching { it.name.contains("KotlinMult
     }
 }
 
-// The Kotlin plugin drops the @aar of the JNA dependency from the Android module metadata,
-// which then resolves to the desktop jar, with no native library for Android
+// The Android module metadata loses the @aar of the JNA dependency, which then resolves to the
+// desktop jar, with no native library for Android; JitPack rewrites the metadata, so a patch
+// to it is dropped too. Without the metadata, Gradle reads the POM, which keeps the aar type
 tasks.withType<GenerateModuleMetadata>().matching { it.name.contains("AndroidPublication") }.configureEach {
+    enabled = false
+}
+
+tasks.withType<GenerateMavenPom>().matching { it.name.contains("AndroidPublication") }.configureEach {
     doLast {
-        val file = outputFile.get().asFile
-        @Suppress("UNCHECKED_CAST")
-        val module = JsonSlurper().parse(file) as Map<String, Any?>
-        @Suppress("UNCHECKED_CAST")
-        val variants = module["variants"] as List<Map<String, Any?>>
-        val jnaAar = mapOf("artifactSelector" to mapOf("name" to "jna", "type" to "aar", "extension" to "aar"))
-        var patched = 0
-        for (variant in variants) {
-            @Suppress("UNCHECKED_CAST")
-            val dependencies = variant["dependencies"] as? List<MutableMap<String, Any?>> ?: continue
-            for (dependency in dependencies.filter { it["module"] == "jna" }) {
-                dependency["thirdPartyCompatibility"] = jnaAar
-                patched += 1
-            }
+        val pom = destination.readText()
+        check(Regex("<artifactId>jna</artifactId>\\s*<version>[^<]*</version>\\s*<type>aar</type>").containsMatchIn(pom)) {
+            "the Android POM does not point JNA at its aar"
         }
-        check(patched > 0) { "no JNA dependency in ${file.name} to point at its aar" }
-        file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(module)) + "\n")
     }
 }
