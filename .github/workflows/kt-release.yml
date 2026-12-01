@@ -36,7 +36,7 @@ jobs:
           # the monorepo's other packages tag too, so notes start at this package's last tag
           previous=$(git tag --list 'rmapi-kt-v*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)
           if [ -n "$previous" ]; then
-            gh release create "$TAG" --verify-tag --generate-notes --notes-start-tag "$previous"
+            gh release create "$TAG" --title "rmapi-kt ${TAG#rmapi-kt-v}" --verify-tag --generate-notes --notes-start-tag "$previous"
           else
-            gh release create "$TAG" --verify-tag --generate-notes
+            gh release create "$TAG" --title "rmapi-kt ${TAG#rmapi-kt-v}" --verify-tag --generate-notes
           fi
