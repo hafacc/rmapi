@@ -30,8 +30,8 @@ wasm-bindgen-futures = "0.4.76"
 [lints]
 workspace = true
 
-# a copy of [workspace.lints] in the repository's root Cargo.toml, which this workspace cannot
-# inherit; .github/lints-agree.py fails CI when they differ. Each crate forbids unsafe code.
+# a copy of [lints] in rust/Cargo.toml, which this workspace cannot inherit;
+# .github/lints-agree.py fails CI when they differ. Each crate forbids unsafe code.
 [workspace.lints.rust]
 future_incompatible = { level = "warn", priority = -1 }
 keyword_idents = { level = "warn", priority = -1 }
