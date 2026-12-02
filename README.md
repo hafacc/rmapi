@@ -4,7 +4,7 @@
 [![crates.io](https://img.shields.io/crates/v/rmapi-rs)](https://crates.io/crates/rmapi-rs)
 [![docs.rs](https://img.shields.io/docsrs/rmapi-rs)](https://docs.rs/rmapi-rs)
 [![npm](https://img.shields.io/npm/v/rmapi-js)](https://www.npmjs.com/package/rmapi-js)
-[![jitpack](https://jitpack.io/v/hafacc/rmapi.svg)](https://jitpack.io/#hafacc/rmapi)
+[![jitpack](https://jitpack.io/v/hafacc/rmapi-kt.svg)](https://jitpack.io/#hafacc/rmapi-kt)
 [![license](https://img.shields.io/github/license/hafacc/rmapi)](LICENSE)
 
 A client for the reMarkable cloud, in Rust, with bindings for other languages: list, read,
@@ -105,7 +105,7 @@ rust/       rmapi-rs
 fuzz/       its fuzz targets
 bench/      the baseline its benchmarks are checked against
 js/         rmapi-js
-kotlin/     rmapi-kt
+kotlin/     rmapi-kt, a submodule: hafacc/rmapi-kt, where JitPack builds it
 docs/       design notes, and how to release
 testdata/   pages shared by every package
 ```
