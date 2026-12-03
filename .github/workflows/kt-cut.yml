@@ -90,4 +90,4 @@ jobs:
           git -C .. tag -a "${tag}" -m "rmapi-kt ${version}"
           git -C .. push origin "${tag}"
           # token-pushed tags don't fire on:push, so dispatch instead
-          gh workflow run kt-release.yml --ref main -f tag="${tag}"
+          gh workflow run kt-release.yml -R "$GITHUB_REPOSITORY" --ref main -f tag="${tag}"
