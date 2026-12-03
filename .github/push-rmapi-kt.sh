@@ -8,5 +8,6 @@ cd "$(dirname "$0")/../kotlin"
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
 printf '%s\n' "$RMAPI_KT_DEPLOY_KEY" > "$key"
+# actions/checkout rewrites git@github.com: URLs to HTTPS with its own token, which can't push here
 GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-  git push git@github.com:hafacc/rmapi-kt.git "$@"
+  git push ssh://git@github.com/hafacc/rmapi-kt.git "$@"
