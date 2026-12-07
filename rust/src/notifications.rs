@@ -103,6 +103,11 @@ pub enum Notification {
 
 impl SyncEvent {
     /// whether the device `device` synced, as a client's own writes show
+    ///
+    /// Programs registered under one device id, as two copies of one program with one
+    /// [`ClientOptions::name`](crate::ClientOptions::name) on one machine are by default, cannot
+    /// tell each other's syncs from their own; see
+    /// [`RegisterOptions::device_id`](crate::RegisterOptions::device_id).
     #[must_use]
     pub fn is_from(&self, device: &DeviceId) -> bool {
         self.attributes.source_device_id == *device

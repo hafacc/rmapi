@@ -109,6 +109,10 @@ const READ_CONCURRENCY: usize = 256;
 /// [`ClientOptions::name`], and holds one copy of each page at a time. Two clients in one
 /// program made from the same token and name share that install id and do not see each
 /// other's held pages, so their edits to one page can collide. Make one client per name.
+/// Two copies of one program running at once on one machine, or on two with one machine id,
+/// as clones of a virtual machine have, with one name share it as well, and by default the
+/// device id, so each takes the other's syncs for its own; register the second with a
+/// [`RegisterOptions::device_id`](crate::RegisterOptions::device_id) or another name.
 ///
 /// Every put of an item's other files, its `.content`, `.template`, pages, page metadata or
 /// highlights, also dates its `.metadata` now and counts its version up, in the same root

@@ -238,6 +238,11 @@ impl<A: OnAnswer> fmt::Debug for NativeOptions<A> {
 /// account's [`storage_name`](AccountId::storage_name). Signing out removes the account's
 /// directory.
 ///
+/// Its [`machine_id`](Platform::machine_id) is the system's machine id hashed with the user
+/// running it, so two users of one machine get different ids: the hardware uuid on macOS,
+/// `/var/lib/dbus/machine-id` or else `/etc/machine-id` on Linux and `MachineGuid` on Windows,
+/// with the user id on macOS and Linux and the user name on Windows.
+///
 /// # Examples
 ///
 /// A platform that keeps blobs in files, with shorter timeouts and a trace of every
@@ -661,6 +666,51 @@ impl<A: OnAnswer> Platform for NativePlatform<A> {
     async fn sleep(&self, duration: Duration) {
         tokio::time::sleep(duration).await;
     }
+
+    fn machine_id(&self) -> impl Future<Output = Option<[u8; 32]>> {
+        std::future::ready(machine_id())
+    }
+}
+
+/// the SHA-256 of the system's machine id and the user running this, if it has a machine id
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn machine_id() -> Option<[u8; 32]> {
+    machine_uid::get()
+        .ok()
+        .filter(|id| names_machine(id))
+        .map(|machine| machine_of_user(&machine, &os_user()))
+}
+
+/// whether `id` is a machine's own, and not the placeholder systemd leaves until the first
+/// boot sets one
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn names_machine(id: &str) -> bool {
+    !matches!(id.trim(), "" | "uninitialized")
+}
+
+/// the SHA-256 of the machine id `machine` and the user `user`, a line each, as rmapi-ffi
+/// hashes them
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn machine_of_user(machine: &str, user: &str) -> [u8; 32] {
+    Sha256::digest(format!("{machine}\n{user}").as_bytes()).into()
+}
+
+/// the id of the user running this
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn os_user() -> String {
+    rustix::process::getuid().as_raw().to_string()
+}
+
+/// the name of the user running this, or empty where it is not set
+#[cfg(target_os = "windows")]
+fn os_user() -> String {
+    std::env::var("USERNAME").unwrap_or_default()
+}
+
+/// none, as the crate reads a machine id only on Linux, macOS and Windows
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+const fn machine_id() -> Option<[u8; 32]> {
+    None
 }
 
 #[cfg(test)]

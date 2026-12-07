@@ -556,6 +556,7 @@ pub(crate) struct TestEnv<S = MemoryStore<Unreachable>> {
     slept: Arc<Mutex<Vec<Duration>>>,
     uploads: Arc<AtomicU64>,
     max_batch: NonZeroUsize,
+    machine: Option<[u8; 32]>,
 }
 
 impl<S> Clone for TestEnv<S> {
@@ -568,6 +569,7 @@ impl<S> Clone for TestEnv<S> {
             slept: Arc::clone(&self.slept),
             uploads: Arc::clone(&self.uploads),
             max_batch: self.max_batch,
+            machine: self.machine,
         }
     }
 }
@@ -598,7 +600,14 @@ impl<S> TestEnv<S> {
             slept: Arc::new(Mutex::new(Vec::new())),
             uploads: Arc::new(AtomicU64::new(0)),
             max_batch: crate::platform::DEFAULT_MAX_BATCH,
+            machine: None,
         }
+    }
+
+    /// the same platform, on a machine whose id hashes to `machine`
+    pub(crate) const fn with_machine_id(mut self, machine: [u8; 32]) -> Self {
+        self.machine = Some(machine);
+        self
     }
 
     /// the same platform, taking at most `max_batch` in one call
@@ -770,6 +779,10 @@ impl<S: Store<Error = Unreachable>> Platform for TestEnv<S> {
             timer.await;
             crate::link::test_platform::reach(due);
         }
+    }
+
+    fn machine_id(&self) -> impl Future<Output = Option<[u8; 32]>> {
+        std::future::ready(self.machine)
     }
 }
 

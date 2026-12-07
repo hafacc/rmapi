@@ -43,7 +43,11 @@
 //! use rmapi::{Client, ClientOptions, ConnectCode, DeviceToken, RegisterOptions};
 //!
 //! let platform = NativePlatform::default();
-//! let options = ClientOptions::default();
+//! // the name makes a later sign-in on this machine register as the same device
+//! let options = ClientOptions {
+//!     name: "my-app".into(),
+//!     ..ClientOptions::default()
+//! };
 //! let code = ConnectCode::parse("abcdefgh")?;
 //! let device = DeviceToken::register(&platform, code, &options, &RegisterOptions::default()).await?;
 //! // save `device`, which does not expire

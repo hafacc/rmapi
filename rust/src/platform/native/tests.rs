@@ -1007,3 +1007,33 @@ async fn signing_out_leaves_nothing_of_the_account() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn a_machine_id_is_per_user() {
+    use super::machine_of_user;
+    assert_eq!(
+        machine_of_user("machine", "501"),
+        machine_of_user("machine", "501")
+    );
+    assert_ne!(
+        machine_of_user("machine", "501"),
+        machine_of_user("machine", "502"),
+        "another user, another id"
+    );
+    assert_eq!(
+        machine_of_user("machine", "501"),
+        *FileHash::of(b"machine\n501").as_bytes(),
+        "the hash of the machine and the user, a line each"
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn a_machine_with_no_id_of_its_own_has_none() {
+    use super::names_machine;
+    for placeholder in ["", "\n", "uninitialized", "uninitialized\n"] {
+        assert!(!names_machine(placeholder), "{placeholder:?}");
+    }
+    assert!(names_machine("0123456789abcdef0123456789abcdef"));
+}

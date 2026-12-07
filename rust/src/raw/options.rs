@@ -21,7 +21,11 @@ pub struct ClientOptions {
     /// how many times one request renews a refused session before it fails, 0 for never
     /// (default: 1)
     pub max_session_renewals: u32,
-    /// the name its page-editing id comes from, unique per program on a token (default: empty)
+    /// the name its page-editing id and default device id come from, unique per program on a
+    /// machine (default: empty, which registers under a random device id each time)
+    ///
+    /// Two copies of one program running at once under one name share both ids; give the
+    /// second another name, or a [`RegisterOptions::device_id`](crate::RegisterOptions::device_id).
     pub name: Cow<'static, str>,
 }
 

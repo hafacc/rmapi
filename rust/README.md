@@ -54,7 +54,8 @@ an error whose `is_unauthorized` is true; fetch a new session with `SessionToken
 the device token, and give it to `set_session`.
 
 ```rust
-let options = ClientOptions::default();
+// the name makes a later sign-in on this machine register as the same device
+let options = ClientOptions { name: "my-app".into(), ..ClientOptions::default() };
 let code = ConnectCode::parse("abcdefgh")?;
 let registration = RegisterOptions::default();
 let device = DeviceToken::register(&NativePlatform::default(), code, &options, &registration).await?;
@@ -101,6 +102,16 @@ both in memory.
 What a library saves belongs to its client's device and account: `Library::load` with a client
 of another device, or of the same device signed in to another account, clears it and starts
 empty, since its unsent edits cannot be sent from the new sign-in, and keeps the blobs.
+Signing in again on the same machine with the same `ClientOptions::name` registers the same
+device, as `DeviceToken::register` derives its default device id from the platform's machine id
+and that name, so the saved edits carry over; with an empty name, the default, or on a platform
+with no machine id, such as one in a browser, it registers a new device each time.
+`NativePlatform` hashes the machine id with the user running it, so two users of one machine
+get different devices.
+The derived id leaves out the account, so every account signed in from one program on one
+machine registers as the same device, and so do two copies of the program running at once under
+one name, which then take each other's syncs for their own; `RegisterOptions::device_id` sets an
+id of your own.
 `Library::sign_out` removes what was saved and empties the blob store, and with
 `in_directory` removes the account's directory, so nothing of the account is left.
 Its client forgets the session and device token, so a later request through it, or through a

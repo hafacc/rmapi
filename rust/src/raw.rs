@@ -397,7 +397,7 @@ pub(crate) const fn signed_out<T>() -> Error<T> {
 }
 
 /// the hash of the client's name, which its install ids derive from
-fn name_of(options: &ClientOptions) -> [u8; 32] {
+pub(crate) fn name_of(options: &ClientOptions) -> [u8; 32] {
     sha256(options.name.as_bytes())
 }
 

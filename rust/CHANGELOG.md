@@ -8,6 +8,17 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ### Changed
 
+- **Breaking:** `DeviceToken::register` with no `RegisterOptions::device_id` and a non-empty
+  `ClientOptions::name` registers under an id derived from the machine and that name, so
+  signing in again on the same machine with the same name gives the same device id and a
+  library keeps the unsent edits it saved. The id is a hash, so the machine id is never sent,
+  and two programs with different names get different ids. It leaves out the account, so every
+  account signed in from one program on one machine registers under the same id, and so do two
+  copies of the program under one name, which then take each other's syncs for their own; give
+  a `device_id` or another name to tell them apart. It is a new random id, as before, with an
+  empty name, the default, or on a platform with no machine id, such as one in a browser. To
+  keep a new id for each sign-in under a name, make a random uuid and pass it as
+  `device_id: Some(DeviceId::new(uuid))`.
 - **Breaking:** `set_session`, on `Client` and `RawClient`, also refuses a session that names
   another account than the client's device token, an earlier session or the library loaded
   did, and fails with a `SetSessionError`, either `OtherDevice`, which holds the `OtherDevice`
@@ -16,6 +27,16 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   state saved for another account as it does state saved under another device, so one account's
   unsent edits never go to another. State an earlier version saved names no account and still
   loads, but an earlier version cannot load state this one saved.
+- The `rmapi` command line names itself `rmapi-cli`, which also changes the id its page
+  edits are signed with.
+
+### Added
+
+- `Platform::machine_id` gives the SHA-256 of an id that stays with the machine and its user,
+  `None` by default. `NativePlatform` gives the hardware uuid on macOS,
+  `/var/lib/dbus/machine-id` or else `/etc/machine-id` on Linux and `MachineGuid` on Windows,
+  hashed with the user id on macOS and Linux and the user name on Windows, so two users of one
+  machine get different ids.
 
 ## [0.1.3] - 2026-11-29
 

@@ -96,6 +96,14 @@ enum AccountCommand {
     },
 }
 
+/// the options of the command line's client, named so its device id is its own
+fn client_options() -> ClientOptions {
+    ClientOptions {
+        name: "rmapi-cli".into(),
+        ..ClientOptions::default()
+    }
+}
+
 async fn run(command: Command) -> Outcome {
     match command {
         Command::Register { code } => {
@@ -104,7 +112,7 @@ async fn run(command: Command) -> Outcome {
             let token = DeviceToken::register(
                 &native,
                 code,
-                &ClientOptions::default(),
+                &client_options(),
                 &RegisterOptions::default(),
             )
             .await?;
@@ -115,7 +123,7 @@ async fn run(command: Command) -> Outcome {
             let api = Client::new(
                 account::native(),
                 &account::device_token()?,
-                &ClientOptions::default(),
+                &client_options(),
             );
             match command {
                 AccountCommand::Ls => pages::list(&api).await,

@@ -87,6 +87,8 @@ native = [
   "tokio/rt",
   "dep:tokio-tungstenite",
   "futures-util/sink",
+  "dep:machine-uid",
+  "dep:rustix",
 ]
 # a document as one zip, to export and import; pure rust, so it builds on wasm too
 archive = ["client", "dep:zip", "dep:flate2"]
@@ -151,6 +153,14 @@ uuid = "1.18"
 webpki-roots = { version = "1.0.11", optional = true }
 # stored and deflated entries only
 zip = { version = "9.8", optional = true, default-features = false, features = ["deflate-flate2"] }
+
+# `NativePlatform::machine_id`, on the systems the crate reads a machine id on
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+machine-uid = { version = "0.6", optional = true }
+
+# the user `NativePlatform::machine_id` hashes in, on the systems with a user id
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1", optional = true, default-features = false, features = ["process", "std"] }
 
 # the wall clock on wasm32-unknown-unknown, where std's panics
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]

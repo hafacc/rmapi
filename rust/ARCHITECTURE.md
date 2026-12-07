@@ -211,8 +211,8 @@ The snapshot holds the device and account a library was saved under, and the fir
 a log with no snapshot name them (`Entry::Device`, then `Entry::Account` where the account is
 known). State an earlier build saved names no account, so the first record added to it does.
 `Library::load` checks both against its client's (`is_clients`,
-`src/library/journal.rs`), the accounts only where both sides know one, since two accounts
-can be signed in under one device id. State saved under another
+`src/library/journal.rs`), the accounts only where both sides know one, since every account
+signed in from one program on one machine has the same device id. State saved under another
 device or account, as by an earlier sign-in, is cleared from the state store and
 the library starts empty, since its unsent edits cannot be sent from the new sign-in. The
 platform's store, named by hash, stays.

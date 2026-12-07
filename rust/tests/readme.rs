@@ -32,7 +32,8 @@ fn http_client() -> Outcome<NativeOptions> {
 
 #[rustfmt::skip]
 async fn signing_in() -> Outcome<Client<NativePlatform>> {
-    let options = ClientOptions::default();
+    // the name makes a later sign-in on this machine register as the same device
+    let options = ClientOptions { name: "my-app".into(), ..ClientOptions::default() };
     let code = ConnectCode::parse("abcdefgh")?;
     let registration = RegisterOptions::default();
     let device = DeviceToken::register(&NativePlatform::default(), code, &options, &registration).await?;
