@@ -52,7 +52,6 @@ deny = [
 # the older version of each pair, with the dependency that still asks for it; a pair that
 # only tests bring in is not counted
 skip = [
-    { crate = "cpufeatures@0.2", reason = "const-hex, on x86" },
     { crate = "getrandom@0.2", reason = "ring" },
     { crate = "rand_core@0.9", reason = "imbl" },
     { crate = "syn@2", reason = "jni's macros, through reqwest's rustls-platform-verifier; not yet on syn 3" },
