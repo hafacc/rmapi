@@ -1,5 +1,6 @@
 //! the [`Stamp`] that orders writes, and the [`Stamped`] that holds a stamped value
 
+use super::journal::Authors;
 use crate::entities::InstallId;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,32 +56,32 @@ impl<T> Stamped<T> {
     }
 }
 
-/// a source of stamps for one install, each later than the clock and every stamp it has seen
+/// a source of stamps for one library, each later than the clock and every stamp it has seen
 #[derive(Debug)]
 pub(crate) struct StampSource {
     last: AtomicU64,
     install: InstallId,
-    // the install as the author uuid of a `.content`
+    // the author uuid of a `.content`
     uuid: Box<str>,
 }
 
 impl StampSource {
-    /// a source of stamps authored by `install`
+    /// a source of stamps of the library that signs as `authors`
     #[must_use]
-    pub(crate) fn new(install: InstallId) -> Self {
+    pub(crate) fn new(authors: Authors) -> Self {
         Self {
             last: AtomicU64::new(0),
-            install,
-            uuid: install.to_string().into(),
+            install: authors.pages,
+            uuid: authors.contents.to_string().into(),
         }
     }
 
-    /// the install the stamps are authored by
+    /// the install the stamps, and what is drawn on a page, are authored by
     pub(crate) const fn install(&self) -> InstallId {
         self.install
     }
 
-    /// the install as the author uuid of a `.content`
+    /// the author uuid of a `.content`
     pub(crate) fn uuid(&self) -> &str {
         &self.uuid
     }
@@ -110,7 +111,7 @@ impl StampSource {
 
 #[cfg(test)]
 mod tests {
-    use super::{Stamp, StampSource, Writer};
+    use super::{Authors, Stamp, StampSource, Writer};
     use crate::entities::InstallId;
 
     fn device(name: &str, millis: u64) -> Stamp {
@@ -141,7 +142,7 @@ mod tests {
 
     #[test]
     fn two_writes_in_one_millisecond_still_order() {
-        let stamps = StampSource::new(InstallId::named("a"));
+        let stamps = StampSource::new(Authors::one(InstallId::named("a")));
         let first = stamps.next(1_000);
         let second = stamps.next(1_000);
         assert!(second > first, "an undo must beat what it undoes");
@@ -150,7 +151,7 @@ mod tests {
 
     #[test]
     fn a_stamp_comes_after_anything_observed() {
-        let stamps = StampSource::new(InstallId::named("a"));
+        let stamps = StampSource::new(Authors::one(InstallId::named("a")));
         stamps.observe(9_000);
         assert_eq!(stamps.next(1_000).millis, 9_001);
         stamps.observe(5);
@@ -159,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_clock_that_goes_backward_does_not_go_backward_here() {
-        let stamps = StampSource::new(InstallId::named("a"));
+        let stamps = StampSource::new(Authors::one(InstallId::named("a")));
         let ahead = stamps.next(5_000);
         assert!(stamps.next(1_000) > ahead);
     }

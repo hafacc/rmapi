@@ -1569,19 +1569,18 @@ impl<P: Platform> Library<P> {
             }
             Err(error) => return Err(error.into()),
         };
-        let settling = match self.settled_bytes::<K>(edits, item, uuid, theirs).await? {
+        let Settling {
+            mut bytes,
+            mut hash,
+            value,
+            mut clashes,
+        } = match self.settled_bytes::<K>(edits, item, uuid, theirs).await? {
             Ok(settling) => settling,
             Err(reason) => {
                 settled.outcomes.push(outcome(FileResult::Kept(reason)));
                 return Ok(());
             }
         };
-        let Settling {
-            mut bytes,
-            mut hash,
-            value,
-            mut clashes,
-        } = settling;
         if let Some(name) = named {
             // the item's name decides the definition's, and a lost rename is reported as such
             clashes.retain(|field| field != "name");

@@ -260,7 +260,7 @@ pub struct InstallId(uuid::Uuid);
 
 /// the namespace install ids are hashed in, which spells `rmapi install id`
 const INSTALL_NAMESPACE: uuid::Uuid = uuid::Uuid::from_bytes(*b"rmapi install id");
-/// the namespace a library's install id is hashed in, apart from its client's
+/// the namespace the install ids of the libraries earlier versions saved are hashed in
 #[cfg(feature = "library")]
 const LIBRARY_NAMESPACE: uuid::Uuid = uuid::Uuid::from_bytes(*b"rmapi library id");
 
@@ -296,7 +296,8 @@ impl InstallId {
         Self::derive_in(INSTALL_NAMESPACE, device, name)
     }
 
-    /// the id the library of the client named by the hash `name` on `device` edits pages as
+    /// the id an earlier version's library of the client named by the hash `name` on `device`
+    /// made its edits as
     #[cfg(feature = "library")]
     pub(crate) fn derive_library(device: &crate::auth::DeviceId, name: &[u8; 32]) -> Self {
         Self::derive_in(LIBRARY_NAMESPACE, device, name)

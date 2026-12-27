@@ -10,7 +10,8 @@ use crate::kind::{Kind, OneKind};
 use crate::platform::Platform;
 use crate::poison::lock;
 use crate::raw::{
-    BlobName, Broadcast, ItemIndex, RawClient, RootIndex, RootInfo, RootUpdate, StagedBlob,
+    BlobName, Broadcast, Generation, ItemIndex, RawClient, RootIndex, RootInfo, RootUpdate,
+    StagedBlob,
 };
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -152,6 +153,10 @@ pub struct Client<P: Platform> {
     raw: RawClient<P>,
     /// the newest root read or written, which a stale read does not take the client back from
     newest_root: Mutex<Option<RootInfo>>,
+    /// the newest root a library loaded into this client had seen when it was saved, which a
+    /// stale read does not take the client back from either, without its generation if an
+    /// earlier version saved it
+    saved_root: Mutex<Option<(FileHash, Option<Generation>)>>,
     /// the last root index read or written
     root_index: Mutex<Option<(FileHash, Arc<RootIndex>)>>,
     /// the page order of the last `.content` read for its pages
@@ -192,6 +197,7 @@ impl<P: Platform> Client<P> {
         Self {
             raw,
             newest_root: Mutex::new(None),
+            saved_root: Mutex::new(None),
             root_index: Mutex::new(None),
             page_order: Mutex::new(None),
             max_generation_retries: options.max_generation_retries,
@@ -237,11 +243,101 @@ impl<P: Platform> Client<P> {
     /// starts from the root this client last read or wrote, and reads it only when it holds
     /// none, or when the edit fails or would write nothing from the root it holds.
     ///
+    /// An answer older than a root this client has seen is refused, and the newer root is
+    /// returned, unless the account itself went back, as a server that was reset does. To tell
+    /// the two apart it writes the older root back at the older generation, which the account
+    /// refuses unless it is still there. The first answer after loading a library that an
+    /// earlier version saved, which kept no generation to compare, is checked the same way
+    /// unless it is the root saved, and read again if it is refused.
+    ///
     /// # Errors
-    /// [`Error::Status`] if the request was refused.
+    /// [`Error::Status`] if the request was refused, and [`Error::GenerationConflict`] if the
+    /// first answer after such a load stays out of date.
     pub async fn refresh(&self) -> Result<RootInfo, P> {
-        let fetched = self.raw.root().await?;
-        Ok(self.remember_root(fetched))
+        let mut attempt = 0;
+        loop {
+            let fetched = self.raw.root().await?;
+            if let Some(newer) = self.newer_than(&fetched) {
+                // a failure proves nothing, and the next stale read asks again
+                return Ok(self.confirm(fetched).await.unwrap_or(newer));
+            }
+            if !self.may_be_older(&fetched) {
+                return Ok(self.remember_root(fetched));
+            }
+            match self.confirm(fetched).await {
+                Err(error) if error.lost_race() && attempt < self.max_generation_retries => {
+                    self.wait_to_retry(attempt).await;
+                    attempt = attempt.saturating_add(1);
+                }
+                confirmed => return confirmed,
+            }
+        }
+    }
+
+    /// wait before the retry after `attempt` others
+    async fn wait_to_retry(&self, attempt: u32) {
+        crate::backoff::wait(
+            self.raw.platform(),
+            GENERATION_BASE_BACKOFF,
+            MAX_GENERATION_BACKOFF,
+            attempt,
+        )
+        .await;
+    }
+
+    /// whether `fetched`, the first root read, may be older than the one the library loaded had
+    /// seen, whose generation is not known
+    fn may_be_older(&self, fetched: &RootInfo) -> bool {
+        self.held_root().is_none()
+            && matches!(*lock(&self.saved_root), Some((hash, None)) if hash != fetched.hash)
+    }
+
+    /// the newest root seen, here or by the library loaded, if it is newer than `fetched`
+    fn newer_than(&self, fetched: &RootInfo) -> Option<RootInfo> {
+        let saved = lock(&self.saved_root).and_then(|(hash, generation)| {
+            Some(RootInfo {
+                hash,
+                generation: generation?,
+                schema_version: fetched.schema_version,
+            })
+        });
+        self.held_root()
+            .into_iter()
+            .chain(saved)
+            .max_by_key(|root| root.generation)
+            .filter(|root| root.generation > fetched.generation)
+    }
+
+    /// `fetched` as the account now has it, after writing it back, which fails unless the
+    /// account is really at it
+    async fn confirm(&self, fetched: RootInfo) -> Result<RootInfo, P> {
+        let before = self.held_root();
+        let update = self
+            .raw
+            .put_root(fetched.hash, fetched.generation, Broadcast::Silent)
+            .await?;
+        let root = RootInfo {
+            hash: update.hash,
+            generation: update.generation,
+            schema_version: fetched.schema_version,
+        };
+        *lock(&self.saved_root) = None;
+        let mut held = lock(&self.newest_root);
+        match *held {
+            // another call read or wrote a later one while this waited for its answer
+            Some(later) if *held != before && later.generation > root.generation => Ok(later),
+            _ => {
+                *held = Some(root);
+                Ok(root)
+            }
+        }
+    }
+
+    /// refuse a root older than the one stored under `hash`, which a library saved with its
+    /// generation unless an earlier version did
+    #[cfg(feature = "library")]
+    pub(crate) fn resume_from(&self, hash: FileHash, generation: Option<Generation>) {
+        *lock(&self.saved_root) = Some((hash, generation));
     }
 
     fn remember_root(&self, root: RootInfo) -> RootInfo {
@@ -309,13 +405,7 @@ impl<P: Platform> Client<P> {
                     if attempt >= self.max_generation_retries {
                         return Err(error);
                     }
-                    crate::backoff::wait(
-                        self.raw.platform(),
-                        GENERATION_BASE_BACKOFF,
-                        MAX_GENERATION_BACKOFF,
-                        attempt,
-                    )
-                    .await;
+                    self.wait_to_retry(attempt).await;
                     attempt = attempt.saturating_add(1);
                 }
                 other => return other,
@@ -538,6 +628,7 @@ impl<P: Platform> Client<P> {
     pub(crate) fn sign_out(&self) {
         self.raw.sign_out();
         *lock(&self.newest_root) = None;
+        *lock(&self.saved_root) = None;
         *lock(&self.root_index) = None;
         *lock(&self.page_order) = None;
     }

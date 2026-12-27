@@ -187,19 +187,30 @@ Nothing is written to fix such a parent.
 
 The library saves itself through the platform's `StateStore`: each change adds a record,
 and now and then the records are replaced with one snapshot.
-`Library::load` reads them back.
+`Library::load` reads them back, and gives the client the root's hash and generation
+(`Client::resume_from`), so a stale first read of the root does not take the base back to
+before an edit the library sent. State an earlier version saved has no generation, so the
+client writes the first root it reads back unchanged, unless it is the one saved, which the
+account refuses if it has moved on. A library that signs in with nothing saved has nothing to
+check its first read against, so it takes a stale one as the account: an edit to the value it
+shows does nothing, and a name or definition given then can lose to a later-timed one it has
+not seen (`docs/crdt.md` §8).
 
 The order of the last `mod` lines in `src/library.rs` is the order rustdoc lists the
 methods of `Library` in: loading, reading, editing, bodies, open pages, document files,
 saving, syncing, syncing until sent, status, upkeep, tags.
 
 A library stamps its edits with an install id of its own, which is also its author on a
-page.
+page and in a page list.
+It is random and new with each library (`Authors`, `src/library/journal.rs`), and saved
+before the first edit made as it, so a library that signs in again as the same device, or on
+a clone of the machine, never gives an id that another gave.
 The client hashes its own id from the device id its device token, or the session token it
-was made from, names and the client's name (`InstallId::derive`, `src/entities.rs`), and the library's from the same two in a
-namespace of its own (`InstallId::derive_library`), so the library and direct calls of
-its client edit pages as two installs. Neither is saved; once either edits a page,
-`Page::authors` lists it.
+was made from, names and the client's name (`InstallId::derive`, `src/entities.rs`), so the
+library and direct calls of its client edit pages as two installs. The client's is not saved.
+A library an earlier version saved gets a new id for pages, and keeps the one it derived
+(`InstallId::derive_library`) for page lists, as its saved edits to one are made again.
+Once either edits a page, `Page::authors` lists it.
 
 A client's device never changes: `RawClient` holds it outside the session, and
 `set_session` refuses a token of another device. Its account is the one its device token
@@ -341,6 +352,9 @@ so `sign_out` leaves nothing of the account.
    before sending anything. Other edits start from the root the client last read or wrote
    (`Client::with_generation_retry`), and read it only when they hold none, lose a race,
    fail a check that a newer root could pass, or would write nothing.
+   `refresh` keeps the newest root seen over an older answer. Only the account's own check of
+   a root write tells a late answer from an account that went back, so it writes the older
+   root back as it is (`confirm`), and takes it only if the account does.
 3. `src/raw.rs` `RawClient::root` and `RawClient::root_index` read the root index, and
    `RootIndex::parse` (`src/raw/index.rs`) reads its text.
    `read` answers from the blob cache (`src/cache.rs`) when it can.

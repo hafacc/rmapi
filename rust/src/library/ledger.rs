@@ -15,8 +15,9 @@ use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
 use super::saved;
 use super::tree::{HashedContent, Item, ItemChange, Tree, same};
 use crate::cache::CacheDump;
-use crate::entities::{FileHash, ItemFile, ItemId, Parent};
+use crate::entities::{FileHash, ItemFile, ItemId, PageId, Parent};
 use crate::files::{Content, FileRole};
+use crate::raw::{Generation, RootInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -28,7 +29,7 @@ pub struct RootBackup {
     /// the hash of the replaced root
     pub hash: FileHash,
     /// its generation
-    pub generation: crate::raw::Generation,
+    pub generation: Generation,
     /// the time it was replaced, in epoch milliseconds
     pub replaced_at: u64,
 }
@@ -123,6 +124,8 @@ impl Staged {
 #[derive(Debug)]
 pub(crate) struct Ledger {
     pub(crate) root_hash: Option<FileHash>,
+    /// the generation of that root, or `None` if an earlier build saved it
+    pub(crate) root_generation: Option<Generation>,
     pub(crate) last_synced_at: Option<u64>,
     pub(crate) base: Arc<Tree>,
     pub(crate) changes: Vec<ItemEdit>,
@@ -142,6 +145,9 @@ pub(crate) struct Ledger {
     pub(crate) kept: Vec<Kept>,
     /// the copy and edits of each page a writer edited and has not closed
     pub(crate) copies: BTreeMap<(ItemId, EditableFile), FileEdits>,
+    /// the highest counter of the ids each page edited here has held, which a new id goes past
+    /// even if the account goes back to an older page
+    page_counters: BTreeMap<(ItemId, PageId), u64>,
     /// the items the last write made, which the next fetch reads again
     pub(crate) rewritten: BTreeSet<ItemId>,
     /// the version and the items each recent version changed
@@ -260,6 +266,7 @@ impl Ledger {
     pub(crate) fn empty(owner: Owner) -> Self {
         Self {
             root_hash: None,
+            root_generation: None,
             last_synced_at: None,
             base: Arc::new(Tree::default()),
             changes: Vec::new(),
@@ -271,6 +278,7 @@ impl Ledger {
             documents: BTreeMap::new(),
             kept: Vec::new(),
             copies: BTreeMap::new(),
+            page_counters: BTreeMap::new(),
             rewritten: BTreeSet::new(),
             changes_log: ChangeLog::default(),
             unsaved_files: HashMap::new(),
@@ -295,6 +303,7 @@ impl Ledger {
         };
         let mut ledger = Self {
             root_hash: snapshot.root_hash,
+            root_generation: snapshot.root_generation,
             last_synced_at: snapshot.last_synced_at,
             base: Arc::clone(&base),
             changes: snapshot.changes,
@@ -310,6 +319,11 @@ impl Ledger {
                 .into_iter()
                 .map(|Pending { id, file, edits }| ((id, file), edits))
                 .collect(),
+            page_counters: snapshot
+                .page_counters
+                .into_iter()
+                .map(|(id, page, counter)| ((id, page), counter))
+                .collect(),
             rewritten: snapshot.rewritten,
             changes_log: ChangeLog::default(),
             unsaved_files: HashMap::new(),
@@ -323,6 +337,7 @@ impl Ledger {
             first_edits: BTreeMap::new(),
             edited: imbl::OrdMap::new(),
         };
+        ledger.journal.authors = snapshot.authors;
         ledger.set_documents(snapshot.documents);
         ledger.reproject();
         ledger
@@ -335,7 +350,9 @@ impl Ledger {
             seq: self.journal.seq,
             device: self.journal.owner.device.clone(),
             account: self.journal.owner.account.clone(),
+            authors: self.journal.authors,
             root_hash: self.root_hash,
+            root_generation: self.root_generation,
             last_synced_at: self.last_synced_at,
             base: (*self.base).clone(),
             changes: self.changes.clone(),
@@ -352,6 +369,11 @@ impl Ledger {
                     file: *file,
                     edits: edits.clone(),
                 })
+                .collect(),
+            page_counters: self
+                .page_counters
+                .iter()
+                .map(|((id, page), counter)| (*id, *page, *counter))
                 .collect(),
             rewritten: self.rewritten.clone(),
             created: self.created.clone(),
@@ -384,6 +406,7 @@ impl Ledger {
         match record.entry {
             Entry::Device(_) => {}
             Entry::Account(account) => self.journal.owner.account = Some(account),
+            Entry::Authors(authors) => self.journal.authors = Some(authors),
             Entry::Edit(change) => {
                 self.clock = self.clock.max(change.stamp().millis);
                 self.changes.push(change);
@@ -395,6 +418,7 @@ impl Ledger {
             }
             Entry::Synced {
                 root_hash,
+                root_generation,
                 last_synced_at,
                 upserted,
                 removed,
@@ -416,6 +440,7 @@ impl Ledger {
                     base.insert_shared(id, item);
                 }
                 self.root_hash = root_hash;
+                self.root_generation = root_generation;
                 self.last_synced_at = last_synced_at;
                 self.changes = changes;
                 self.root_history = root_history;
@@ -438,8 +463,9 @@ impl Ledger {
             }
             Entry::CopyOpened(pending) => self.set_copy(pending),
             Entry::CopyEdit { id, file, edit } => self.push_copy_edit(id, file, edit),
-            Entry::CopyClosed { id, file } => {
+            Entry::CopyClosed { id, file, counter } => {
                 self.copies.remove(&(id, file));
+                self.count_page(id, file, counter);
             }
             Entry::CopyKept { id, file, reason } => self.set_kept_copy(id, file, reason),
             Entry::Restoring { id, item } => {
@@ -458,6 +484,7 @@ impl Ledger {
         let (upserted, removed) = self.journal.base_change(&self.base);
         let synced = Synced {
             root_hash: self.root_hash,
+            root_generation: self.root_generation,
             changes: self.changes.clone(),
             root_history: self.root_history.clone(),
             documents: self.pending_files(),
@@ -476,6 +503,7 @@ impl Ledger {
         }
         let Synced {
             root_hash,
+            root_generation,
             changes,
             root_history,
             documents,
@@ -487,6 +515,7 @@ impl Ledger {
         } = synced.clone();
         self.journal.record(Entry::Synced {
             root_hash,
+            root_generation,
             last_synced_at: self.last_synced_at,
             upserted,
             removed,
@@ -718,12 +747,27 @@ impl Ledger {
         }
     }
 
-    /// drop a writer's copy that was merged into the file's edits
-    pub(crate) fn close_copy(&mut self, id: ItemId, file: EditableFile) {
-        self.journal.record(Entry::CopyClosed { id, file });
+    /// drop a writer's copy that was merged into the file's edits, whose ids go up to
+    /// `counter`, or that is given up with none
+    pub(crate) fn close_copy(&mut self, id: ItemId, file: EditableFile, counter: Option<u64>) {
+        self.journal.record(Entry::CopyClosed { id, file, counter });
+        self.count_page(id, file, counter);
         if let Some(copy) = self.copies.remove(&(id, file)) {
             self.let_go(&copy);
         }
+    }
+
+    /// record that a page's ids go up to `counter`
+    fn count_page(&mut self, id: ItemId, file: EditableFile, counter: Option<u64>) {
+        if let (EditableFile::Page(page), Some(counter)) = (file, counter) {
+            let highest = self.page_counters.entry((id, page)).or_default();
+            *highest = counter.max(*highest);
+        }
+    }
+
+    /// the highest counter of the ids a page edited here has held, or 0 for any other
+    pub(crate) fn page_counter(&self, id: ItemId, page: PageId) -> u64 {
+        self.page_counters.get(&(id, page)).copied().unwrap_or(0)
     }
 
     /// drop the unsent file edits of a document that was purged here, and return them
@@ -746,7 +790,7 @@ impl Ledger {
             .map(|(_, file)| *file)
             .collect();
         for file in copies {
-            self.close_copy(*id, file);
+            self.close_copy(*id, file, None);
         }
     }
 
@@ -974,7 +1018,7 @@ impl Ledger {
     /// take in a fetched account as the new base, where `open` is the documents a writer holds
     pub(crate) fn fetched_holding(
         &mut self,
-        root_hash: FileHash,
+        root: &RootInfo,
         account: &Tree,
         now_millis: u64,
         open: &HashSet<ItemId>,
@@ -1029,7 +1073,8 @@ impl Ledger {
         self.clock = self.clock.max(seen.unwrap_or(0));
         self.base = Arc::new(account.clone());
         self.rewritten.clear();
-        self.root_hash = Some(root_hash);
+        self.root_hash = Some(root.hash);
+        self.root_generation = Some(root.generation);
         self.last_synced_at = Some(now_millis);
         // a document purged here already took its edits with it
         let gone: HashSet<ItemId> = self
@@ -1049,13 +1094,8 @@ impl Ledger {
 
     /// [`fetched_holding`](Ledger::fetched_holding) with no writer holding anything
     #[cfg(test)]
-    pub(crate) fn fetched(
-        &mut self,
-        root_hash: FileHash,
-        account: &Tree,
-        now_millis: u64,
-    ) -> Tidied {
-        self.fetched_holding(root_hash, account, now_millis, &HashSet::new())
+    pub(crate) fn fetched(&mut self, root: &RootInfo, account: &Tree, now_millis: u64) -> Tidied {
+        self.fetched_holding(root, account, now_millis, &HashSet::new())
     }
 
     /// the items another device deleted that have local edits, as the account last listed them
@@ -1256,7 +1296,7 @@ impl Ledger {
     pub(crate) fn committed(
         &mut self,
         staged: &Staged,
-        root_hash: FileHash,
+        root: &RootInfo,
         landed: Arc<Tree>,
         now_millis: u64,
         backup: Option<RootBackup>,
@@ -1299,7 +1339,8 @@ impl Ledger {
                 }
             }
         }
-        self.root_hash = Some(root_hash);
+        self.root_hash = Some(root.hash);
+        self.root_generation = Some(root.generation);
         self.last_synced_at = Some(now_millis);
         self.root_history.extend(backup);
         let surplus = self.root_history.len().saturating_sub(ROOT_HISTORY_KEPT);

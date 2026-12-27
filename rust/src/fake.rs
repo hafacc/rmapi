@@ -78,6 +78,10 @@ pub(crate) struct Knobs {
     pub(crate) swallow_next: AtomicU64,
     /// how many root writes to act on and then fail at the transport, the answer lost
     lost_root_answers: AtomicU64,
+    /// how many root writes to act on and leave unanswered until they are released
+    held_root_answers: AtomicU64,
+    /// how many root writes are acted on and not answered yet
+    root_writes_waiting: AtomicU64,
     /// blobs whose next read is answered with only the first half of the blob
     pub(crate) cut_reads: Mutex<HashSet<FileHash>>,
     /// blobs whose reads wait unanswered until they are let go
@@ -167,6 +171,25 @@ impl FakeCloud {
             .store(count, Ordering::SeqCst);
     }
 
+    /// act on the next root write and leave it unanswered until
+    /// [`answer_root_write`](Self::answer_root_write)
+    pub(crate) fn hold_root_answer(&self) {
+        self.0.knobs.held_root_answers.store(1, Ordering::SeqCst);
+    }
+
+    /// wait until a root write is acted on and not answered
+    pub(crate) async fn root_write_waits(&self) {
+        while self.0.knobs.root_writes_waiting.load(Ordering::SeqCst) == 0 {
+            YieldNow::new().await;
+        }
+    }
+
+    /// answer the root write that waits, and hold no later one
+    pub(crate) fn answer_root_write(&self) {
+        self.0.knobs.held_root_answers.store(0, Ordering::SeqCst);
+        self.0.knobs.root_writes_waiting.store(0, Ordering::SeqCst);
+    }
+
     /// leave every read of the blob `hash` unanswered until [`let_go`](Self::let_go)
     pub(crate) fn stall_reads_of(&self, hash: FileHash) {
         lock(&self.0.knobs.stalled_reads).insert(hash);
@@ -180,6 +203,20 @@ impl FakeCloud {
     /// answer the next read of the blob `hash` with a 200 and only its first half
     pub(crate) fn truncate_next_read_of(&self, hash: FileHash) {
         lock(&self.0.knobs.cut_reads).insert(hash);
+    }
+
+    /// write the root before the latest move back as the newest, as a client restoring it would
+    pub(crate) fn restore_previous_root(&self) {
+        let mut state = lock(&self.0.state);
+        let (hash, _) = state.previous.expect("a root that moved");
+        state.move_root(hash);
+    }
+
+    /// go back to the root and generation before the latest move, as a server restored from a
+    /// backup does
+    pub(crate) fn rewind(&self) {
+        let mut state = lock(&self.0.state);
+        (state.root, state.generation) = state.previous.take().expect("a root that moved");
     }
 
     /// every item in the account, as `(id, visible name, parent)`
@@ -455,6 +492,12 @@ impl FakeCloud {
         }
         let answer = self.answer(request);
         let root_write = Route::of(&request.url) == Some(Route::RootWrite);
+        if root_write && take_one(&self.0.knobs.held_root_answers) {
+            self.0.knobs.root_writes_waiting.store(1, Ordering::SeqCst);
+            while self.0.knobs.root_writes_waiting.load(Ordering::SeqCst) > 0 {
+                YieldNow::new().await;
+            }
+        }
         if answer.is_ok() && root_write && take_one(&self.0.knobs.lost_root_answers) {
             Err(Unreachable)
         } else {

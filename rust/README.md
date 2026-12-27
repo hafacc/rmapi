@@ -228,7 +228,7 @@ thinnest line the screen can draw. Hairlines come out 0.5 pixels wide in gray `#
 
 A client edits pages as an install id of its own, made from the device it registered as and
 the name in `ClientOptions::name`.
-Its library edits pages as another install id made from the same two, so a library and
+Its library edits pages as another install id, a random one it saves, so a library and
 direct calls of its client combine like two devices.
 Two programs that share one device token give different names.
 `adopt` takes a `Page` from elsewhere to edit as the client, as a page of a document,

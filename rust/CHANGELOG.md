@@ -38,6 +38,22 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   hashed with the user id on macOS and Linux and the user name on Windows, so two users of one
   machine get different ids.
 
+### Fixed
+
+- A library never gives a new stroke the id of one it already sent, which lost one of the two.
+  It could when the account's first answer after a restart, or after signing out and in again,
+  was out of date, or when the account went back to an older copy of the page: the new stroke
+  was then kept as a conflict instead of sent, or, if it was erased before the sync, the sent
+  stroke disappeared from the account with no report. The saved state now holds the root's
+  generation, and a loaded library refuses an older one. Each new library draws under a random
+  author id that it saves with its first edit, where it used one derived from the device and
+  the client's name. State an earlier version saved still loads, and is covered too: its first
+  answer from the account is checked, unless it is the state saved.
+- A client or library follows an account that really went back to an older state, as a server
+  restored from a backup does, instead of showing the newer state and failing every write
+  until it restarts. When an answer is older than one it has seen, `Client::refresh` writes
+  that older root back unchanged, which the account refuses unless it is still there.
+
 ## [0.1.3] - 2026-11-29
 
 ### Fixed

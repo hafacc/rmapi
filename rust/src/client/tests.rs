@@ -2478,6 +2478,56 @@ async fn a_stale_root_read_does_not_rewind_the_client() {
 }
 
 #[tokio::test]
+async fn an_account_that_went_back_takes_the_client_with_it() {
+    let cloud = FakeCloud::default();
+    let api = client(&cloud);
+    let kept = api.create_folder("kept", Destination::Root).await.unwrap();
+    api.create_folder("gone", Destination::Root).await.unwrap();
+    cloud.rewind();
+
+    let listed: Vec<_> = api.list_refs().await.unwrap().collect();
+    assert_eq!(listed, [kept.untyped()]);
+    api.rename(kept, "renamed").await.unwrap();
+    api.create_folder("new", Destination::Root).await.unwrap();
+    assert_eq!(cloud.named_items().len(), 2);
+}
+
+#[tokio::test]
+async fn a_late_answer_about_an_older_root_does_not_rewind_the_client() {
+    let cloud = FakeCloud::default();
+    let api = client(&cloud);
+    api.create_folder("kept", Destination::Root).await.unwrap();
+    api.create_folder("gone", Destination::Root).await.unwrap();
+    cloud.rewind();
+    cloud.hold_root_answer();
+
+    let edits = async {
+        cloud.root_write_waits().await;
+        // the first finds the root this client holds gone, and the account's own
+        api.create_folder("one", Destination::Root).await.unwrap();
+        api.create_folder("two", Destination::Root).await.unwrap();
+        let held = api.held_root().unwrap();
+        cloud.answer_root_write();
+        held
+    };
+    let (refreshed, held) = tokio::join!(api.refresh(), edits);
+    assert_eq!(api.held_root(), Some(held));
+    assert_eq!(refreshed.unwrap(), held);
+}
+
+#[tokio::test]
+async fn an_older_root_is_refused_when_the_account_cannot_be_asked_about_it() {
+    let cloud = FakeCloud::default();
+    let api = client(&cloud);
+    api.create_folder("first", Destination::Root).await.unwrap();
+    let current = api.refresh().await.unwrap();
+    cloud.serve_stale_roots(1);
+    cloud.lose_root_write_answers(1);
+    assert_eq!(api.refresh().await.unwrap(), current);
+    assert_eq!(api.refresh().await.unwrap(), current);
+}
+
+#[tokio::test]
 async fn a_lost_race_gives_up_when_retries_are_off() {
     let cloud = FakeCloud::default();
     let api = crate::fake::from_session(

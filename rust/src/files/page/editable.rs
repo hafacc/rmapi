@@ -1032,6 +1032,21 @@ impl Page {
         self.kept_ops.get_or_insert_default();
     }
 
+    /// the highest counter of the ids the page holds or was told of, or 0 if it is not held to
+    /// edit
+    #[cfg(feature = "library")]
+    pub(crate) fn highest_counter(&self) -> u64 {
+        self.model().map_or(0, PageModel::highest_counter)
+    }
+
+    /// give new ids counters past `counter`, as if the page held an id of it
+    #[cfg(feature = "library")]
+    pub(crate) fn mint_past(&mut self, counter: u64) {
+        if let Ok(model) = self.editable() {
+            model.max_counter = model.max_counter.max(counter);
+        }
+    }
+
     /// whether an op is kept that [`take_ops`](Self::take_ops) has not handed out
     #[cfg(feature = "library")]
     pub(crate) fn has_ops(&self) -> bool {

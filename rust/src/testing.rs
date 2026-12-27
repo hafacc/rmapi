@@ -240,7 +240,7 @@ pub(crate) struct State {
     pub(crate) generation: u64,
     pub(crate) schema: SchemaVersion,
     /// the root and generation before the latest move, for a read that arrives late
-    previous: Option<(FileHash, u64)>,
+    pub(crate) previous: Option<(FileHash, u64)>,
     traffic: Traffic,
     log: Vec<LoggedRequest>,
     switches: Switches,

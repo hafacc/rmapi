@@ -1688,12 +1688,15 @@ async fn a_page_the_library_drew_on_and_the_client_then_wrote_keeps_both_strokes
 }
 
 #[tokio::test]
-async fn a_library_edits_under_an_id_apart_from_its_client_and_saves_no_id() {
+async fn a_library_edits_under_an_id_of_its_own_that_it_saves_with_its_first_edit() {
     let cloud = FakeCloud::default();
     let library = started(&cloud, 7, "notes", &SavedState::default());
     let install = library.install();
     assert_ne!(library.client().raw().install(), install);
-    assert!(!library.has_unsaved(), "the id is not saved");
+    assert!(
+        !library.has_unsaved(),
+        "an id nothing was made under is not saved"
+    );
     library.root().create_folder("kept");
     let saved = SavedState::new(None, save_new(&library));
 
@@ -1707,7 +1710,7 @@ async fn a_library_edits_under_an_id_apart_from_its_client_and_saves_no_id() {
         install
     );
     let wiped = started(&cloud, 3_007, "notes", &SavedState::default());
-    assert_eq!(wiped.install(), install, "the id needs no saved state");
+    assert_ne!(wiped.install(), install, "a new library has a new id");
 }
 
 #[tokio::test]

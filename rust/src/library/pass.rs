@@ -192,7 +192,7 @@ impl<P: Platform> Library<P> {
                 let mut landed = (*staged.snapshot).clone();
                 files.land(&mut landed);
                 let landed = Landing {
-                    root: root.hash,
+                    root,
                     tree: Arc::new(landed),
                     backup: None,
                     rewritten: None,
@@ -232,7 +232,11 @@ impl<P: Platform> Library<P> {
                     });
                     // no await from here to the transition, so a dropped future keeps the commit
                     let landed = Landing {
-                        root: outcome.root,
+                        root: RootInfo {
+                            hash: outcome.root,
+                            generation: outcome.generation,
+                            schema_version: root.schema_version,
+                        },
                         tree: Arc::new(landed),
                         backup,
                         rewritten: Some(outcome.rewritten()),
@@ -270,7 +274,7 @@ impl<P: Platform> Library<P> {
             }
             state.ledger.committed(
                 staged,
-                landing.root,
+                &landing.root,
                 landing.tree,
                 now,
                 landing.backup,
@@ -284,7 +288,7 @@ impl<P: Platform> Library<P> {
         let now = crate::now_millis();
         let (tidied, staged) = self.transition_state(|state| {
             let open = state.open.documents();
-            let tidied = state.ledger.fetched_holding(root.hash, account, now, &open);
+            let tidied = state.ledger.fetched_holding(root, account, now, &open);
             (tidied, state.ledger.stage())
         });
         report.lost_edits.extend(tidied.lost);
@@ -750,7 +754,7 @@ fn parsed_content<E>(
 
 /// what a pass that landed left the account holding
 struct Landing {
-    root: FileHash,
+    root: RootInfo,
     tree: Arc<Tree>,
     /// the root a delete in the pass replaced
     backup: Option<RootBackup>,
