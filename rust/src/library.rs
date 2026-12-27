@@ -166,7 +166,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// how many item reads to have in flight at once
-const FETCH_CONCURRENCY: usize = 256;
+// each asks for one or two files at a time, so this keeps a platform's 32 requests busy even
+// when one answer of a batch is slow, and leaves a call made during a first sync a short queue
+const FETCH_CONCURRENCY: usize = 80;
 
 /// how many lost races a sync absorbs before giving up
 const MAX_ATTEMPTS: u32 = 5;

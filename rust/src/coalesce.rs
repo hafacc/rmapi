@@ -367,16 +367,15 @@ impl Future for YieldNow {
 #[cfg(test)]
 mod tests {
     use super::{Coalescer, Failure};
-    use crate::platform::DEFAULT_MAX_BATCH;
     use futures_util::FutureExt as _;
     use futures_util::future::{join, join_all};
     use std::num::NonZeroUsize;
     use std::sync::Mutex;
 
-    const MAX_BATCH: usize = DEFAULT_MAX_BATCH.get();
+    const MAX_BATCH: usize = 1024;
 
     fn coalescer<I, O, E>() -> Coalescer<I, O, E> {
-        Coalescer::new(DEFAULT_MAX_BATCH)
+        Coalescer::new(NonZeroUsize::new(MAX_BATCH).unwrap())
     }
 
     fn doubled(calls: &Mutex<Vec<Vec<u32>>>, items: &[u32]) -> Vec<Result<u32, String>> {

@@ -3517,6 +3517,41 @@ async fn a_sync_reports_each_file_it_sends() {
     assert_eq!(library.status().sending, None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_first_sync_leaves_a_short_queue_at_the_platform() {
+    let cloud = FakeCloud::default();
+    for at in 0..200 {
+        let name = format!("f{at}");
+        cloud.insert_item(id(&name).text().as_str(), &name, Parent::Root);
+    }
+    let library = library(&cloud);
+    let pace = std::time::Duration::from_millis(80);
+    cloud.pace(pace, pace);
+
+    let options = super::SyncOptions::default();
+    let sync = library.sync(&options);
+    let half_way = tokio::time::sleep(pace * 5 / 2);
+    tokio::select! {
+        _ = sync => panic!("the sync ended before its item reads did"),
+        () = half_way => {}
+    }
+    // the root, its index, and then the reads of the items
+    let asked: usize = cloud.paced()[2..]
+        .iter()
+        .map(|batch| {
+            let count = batch
+                .trim_start_matches("batch of ")
+                .trim_end_matches(" out");
+            count.parse::<usize>().unwrap()
+        })
+        .sum();
+    assert_eq!(asked, super::FETCH_CONCURRENCY);
+    assert!(
+        asked <= 96,
+        "three rounds of a platform with 32 requests at once"
+    );
+}
+
 mod app_reads;
 mod creating;
 mod errors;

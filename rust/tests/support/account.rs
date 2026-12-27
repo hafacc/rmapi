@@ -132,7 +132,7 @@ pub struct Network {
     pub jitter: f64,
     /// bytes a second, each way
     pub bandwidth: u64,
-    /// how many requests of a batch are in flight at once
+    /// how many requests of a platform are in flight at once, from every call together
     pub concurrency: usize,
 }
 
@@ -178,6 +178,8 @@ impl Counts {
 pub struct AccountEnv {
     pub account: Account,
     network: Option<Network>,
+    /// one permit for each request that may be in flight
+    in_flight: tokio::sync::Semaphore,
     jitter: AtomicU64,
     store: CountedStore,
     state: Arc<MemoryState<Unreachable>>,
@@ -222,6 +224,9 @@ impl AccountEnv {
         let counts = Arc::new(Counts::default());
         Self {
             account,
+            in_flight: tokio::sync::Semaphore::new(
+                network.map_or(1, |network| network.concurrency.max(1)),
+            ),
             network,
             jitter: AtomicU64::new(0x9e37_79b9_7f4a_7c15),
             store: CountedStore {
@@ -254,17 +259,17 @@ impl AccountEnv {
         Duration::from_nanos(nanos)
     }
 
-    /// wait as long as the network takes over requests of these sizes, so many at a time
+    /// wait as long as the network takes over requests of these sizes, each once it has a
+    /// permit
     async fn wait_for(&self, sizes: &[usize]) {
         let Some(network) = self.network else {
             return;
         };
-        let mut lanes = vec![Duration::ZERO; network.concurrency.max(1)];
-        for size in sizes {
-            let lane = lanes.iter_mut().min().unwrap();
-            *lane += self.round_trip(&network) + Self::transfer(&network, *size);
-        }
-        tokio::time::sleep(lanes.into_iter().max().unwrap_or_default()).await;
+        futures_util::future::join_all(sizes.iter().map(async |size| {
+            let _permit = self.in_flight.acquire().await.unwrap();
+            tokio::time::sleep(self.round_trip(&network) + Self::transfer(&network, *size)).await;
+        }))
+        .await;
     }
 }
 

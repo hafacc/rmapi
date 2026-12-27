@@ -558,7 +558,7 @@ pub trait StateStore {
 }
 
 /// the default [`Platform::max_batch`]
-pub const DEFAULT_MAX_BATCH: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+pub const DEFAULT_MAX_BATCH: NonZeroUsize = NonZeroUsize::new(32).unwrap();
 
 /// what a host supplies to this crate
 ///
@@ -763,7 +763,7 @@ pub trait Platform {
     /// the store of a library's saved state
     fn state(&self) -> &Self::State;
 
-    /// the most requests in one `send_many` and blobs in one `has` or `put` (default: 1024)
+    /// the most requests in one `send_many` and blobs in one `has` or `put` (default: 32)
     fn max_batch(&self) -> NonZeroUsize {
         DEFAULT_MAX_BATCH
     }

@@ -642,6 +642,52 @@ async fn a_batch_has_no_more_requests_in_flight_than_the_concurrency() {
 }
 
 #[tokio::test]
+async fn batches_sent_at_once_have_no_more_requests_in_flight_than_the_concurrency() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // the requests in flight and the most at once
+    let counts = Arc::new(Mutex::new((0usize, 0usize)));
+    let counting = Arc::clone(&counts);
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let counts = Arc::clone(&counting);
+            tokio::spawn(async move {
+                let mut read = Vec::new();
+                let mut buffer = [0u8; 4096];
+                while !read.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let count = stream.read(&mut buffer).await.unwrap();
+                    if count == 0 {
+                        return;
+                    }
+                    read.extend_from_slice(&buffer[..count]);
+                }
+                {
+                    let mut counts = counts.lock().unwrap();
+                    counts.0 += 1;
+                    counts.1 = counts.1.max(counts.0);
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                counts.lock().unwrap().0 -= 1;
+                stream.write_all(WHOLE).await.unwrap();
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    let platform = with(NativeOptions {
+        concurrency: std::num::NonZeroUsize::new(2).unwrap(),
+        ..NativeOptions::default()
+    });
+    let requests: Vec<Request> = std::iter::repeat_with(|| get(&url)).take(2).collect();
+    let batches = futures_util::future::join_all(
+        std::iter::repeat_with(|| platform.send_many(&requests)).take(4),
+    )
+    .await;
+    assert!(batches.iter().flatten().all(Result::is_ok), "{batches:?}");
+    assert_eq!(counts.lock().unwrap().1, 2);
+}
+
+#[tokio::test]
 async fn a_socket_opens_and_pings_on_the_interval_set() {
     use crate::platform::{Handshake, Socket as _};
 
@@ -686,7 +732,7 @@ async fn a_socket_opens_and_pings_on_the_interval_set() {
 #[test]
 fn a_batch_is_as_large_as_it_is_set_to_be() {
     let hundred = std::num::NonZeroUsize::new(100).unwrap();
-    assert_eq!(NativePlatform::default().max_batch().get(), 1024);
+    assert_eq!(NativePlatform::default().max_batch().get(), 32);
     let platform = with(NativeOptions {
         max_batch: hundred,
         ..NativeOptions::default()
