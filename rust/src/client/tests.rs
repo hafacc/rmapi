@@ -1230,6 +1230,29 @@ async fn a_page_given_twice_is_refused_and_both_files_keep_their_edits() {
 }
 
 #[tokio::test]
+async fn a_drawn_page_given_twice_is_refused_and_neither_is_written() {
+    let cloud = FakeCloud::default();
+    let api = client(&cloud);
+    let (document, page) = document_with_a_page(&api).await;
+    let blank = || crate::files::page::Page::blank(crate::files::page::DeviceModel::Rm110);
+
+    let before = cloud.traffic();
+    let error = api
+        .put_many_pages(document, [(page, blank()), (page, blank())])
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        &error,
+        PutPageError::PageTwice { id, page: twice } if *id == document.id() && *twice == page
+    ));
+    let after = cloud.traffic();
+    assert_eq!(
+        (after.root_reads, after.root_writes),
+        (before.root_reads, before.root_writes)
+    );
+}
+
+#[tokio::test]
 async fn a_sidecar_write_that_loses_its_race_is_re_applied() {
     let cloud = FakeCloud::default();
     let api = client(&cloud);
