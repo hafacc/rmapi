@@ -310,22 +310,6 @@ fn every_validation_kind_renders_its_message() {
             },
             format!("item {} has no .epub file", item()),
         ),
-        (
-            ValidationErrorKind::Notification(Cause::of(json_error())),
-            text("a notification is not the json expected"),
-        ),
-        (
-            ValidationErrorKind::BinaryNotification { length: 3 },
-            text("a notification arrived as 3 binary bytes"),
-        ),
-        (
-            ValidationErrorKind::NoNotificationMessage,
-            text("a notification carried no message"),
-        ),
-        (
-            ValidationErrorKind::NoNotificationEvent,
-            text("a notification carried no event"),
-        ),
     ];
     for (kind, rendered) in kinds {
         assert_eq!(kind.to_string(), rendered);
@@ -387,7 +371,7 @@ fn the_transport_and_the_payload_are_reachable_as_sources() {
 
 #[test]
 fn a_wrapped_json_error_is_the_source_rather_than_text() {
-    let error = ValidationError::new(ValidationErrorKind::Notification(Cause::of(json_error())));
+    let error = ValidationError::new(ValidationErrorKind::Json(Cause::of(json_error())));
     let source = error.source().unwrap();
     assert!(source.downcast_ref::<crate::JsonError>().is_some());
     assert!(
@@ -430,10 +414,6 @@ fn a_wrapping_error_names_its_source_once() {
     assert_chains_once(&transport_failed, 2);
     let invalid: Error<IoError> = ValidationErrorKind::Json(Cause::of(json_error())).into();
     assert_chains_once(&invalid, 3);
-    assert_chains_once(
-        &ValidationError::new(ValidationErrorKind::Notification(Cause::of(json_error()))),
-        2,
-    );
 }
 
 #[cfg(feature = "client")]

@@ -191,8 +191,12 @@ fn notification(account: &Account, network: Network) -> Figures {
                 .unwrap();
             tokio::time::Instant::now()
         };
-        let (event, written) = futures_util::future::join(notifications.next(), folder).await;
-        event.unwrap();
+        let heard = async {
+            // the first is of the socket's open
+            notifications.next().await.unwrap();
+            notifications.next().await.unwrap();
+        };
+        let ((), written) = futures_util::future::join(heard, folder).await;
         let heard = tokio::time::Instant::now();
         assert!(heard >= written);
         listener.refresh().await.unwrap();

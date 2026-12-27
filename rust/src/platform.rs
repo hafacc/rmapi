@@ -456,7 +456,8 @@ pub trait Socket {
     ///
     /// Ping the server, and return `Err` when no answer comes. Answer the server's pings, drop
     /// its pongs, and return [`Closed`](Frame::Closed) when it closes the socket. This is not
-    /// called again after it returns [`Closed`](Frame::Closed) or `Err`.
+    /// called again after it returns [`Closed`](Frame::Closed) or `Err`. A wait may be dropped,
+    /// so a message is taken from the socket only when it is returned.
     fn receive(&mut self) -> impl Future<Output = Result<Frame, Self::Error>>;
 
     /// start the closing handshake

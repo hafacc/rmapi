@@ -3,8 +3,7 @@
 use crate::auth::DeviceId;
 use crate::backoff::{BASE_BACKOFF, MAX_BACKOFF};
 use crate::client::ClientRef;
-use crate::error::{Cause, Error, ValidationError, ValidationErrorKind};
-use crate::hash::to_hex;
+use crate::error::Error;
 use crate::platform::{Frame, Handshake, Method, Platform, Request, Socket as _};
 use futures_util::future::{Either, select};
 use serde::{Deserialize, Serialize};
@@ -96,9 +95,9 @@ pub struct SyncEvent {
 pub enum Notification {
     /// a device finished syncing
     Synced(SyncEvent),
-    /// the socket opened again after the last one ended, so a sync in between may have been
-    /// missed; read the account again
-    Reconnected,
+    /// a sync may have been missed, so read the account: a socket opened, the first or one
+    /// after another ended, or the account sent a frame this crate cannot read
+    MaybeMissed,
 }
 
 impl SyncEvent {
@@ -114,26 +113,27 @@ impl SyncEvent {
     }
 }
 
-/// parse a frame, or return `None` for one that is not a sync
-pub(crate) fn parse_sync_event(text: &str) -> Result<Option<SyncEvent>, ValidationError> {
-    let invalid = |kind: ValidationErrorKind| ValidationError::new(kind).with_text(text);
-    let mut envelope: Value = serde_json::from_str(text)
-        .map_err(|error| invalid(ValidationErrorKind::Notification(Cause::of(error))))?;
+/// a frame that is not a notification of any event
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct UnreadableFrame;
+
+/// parse a frame, or return `None` for one of an event that is not a sync
+pub(crate) fn parse_sync_event(text: &str) -> Result<Option<SyncEvent>, UnreadableFrame> {
+    let mut envelope: Value = serde_json::from_str(text).map_err(|_| UnreadableFrame)?;
     let message = envelope
         .get_mut("message")
-        .filter(|message| message.is_object())
         .map(Value::take)
-        .ok_or_else(|| invalid(ValidationErrorKind::NoNotificationMessage))?;
+        .ok_or(UnreadableFrame)?;
     let is_sync = message
         .get("attributes")
         .and_then(|attributes| attributes.get("event"))
         .and_then(Value::as_str)
-        .ok_or_else(|| invalid(ValidationErrorKind::NoNotificationEvent))?
+        .ok_or(UnreadableFrame)?
         == SYNC_COMPLETE;
     if is_sync {
         serde_json::from_value(message)
             .map(Some)
-            .map_err(|error| invalid(ValidationErrorKind::Notification(Cause::of(error))))
+            .map_err(|_| UnreadableFrame)
     } else {
         Ok(None)
     }
@@ -156,8 +156,11 @@ fn socket_url(raw_host: &str) -> String {
 /// [`next`](Notifications::next) waits for the next sync. When the socket ends or will not
 /// open, it opens one again, waiting longer after each failure in a row, up to 30
 /// seconds, for as long as the account may still answer; a refused session or a sign-out
-/// ends it. A sync that happens while no socket is open is not delivered, so once a new
-/// socket opens after an earlier one, `next` gives [`Notification::Reconnected`].
+/// ends it. A sync that happens while no socket is open is not delivered, so once a socket
+/// opens, the first among them, `next` gives [`Notification::MaybeMissed`]. It gives the same
+/// for a frame it cannot read, which may be of a sync, and keeps the socket open. So an app
+/// that reads the account at each notification, and at no other time, misses no sync, even
+/// if the account changes what it sends.
 /// [`ClientFiles::notifications`](crate::ClientFiles::notifications) makes one: called on a
 /// `&Client` it borrows the client, and on an `&Arc<Client>` it holds a clone of the `Arc`.
 ///
@@ -174,7 +177,7 @@ fn socket_url(raw_host: &str) -> String {
 /// loop {
 ///     match notifications.next().await? {
 ///         Notification::Synced(event) => println!("{} synced", event.attributes.source_device_id),
-///         Notification::Reconnected => println!("a sync may have been missed"),
+///         Notification::MaybeMissed => println!("a sync may have been missed"),
 ///     }
 ///     println!("{} items", api.list_refs().await?.count());
 /// }
@@ -190,8 +193,6 @@ pub struct Notifications<R: ClientRef> {
     heard: bool,
     /// the number of sockets in a row that ended soon after opening with nothing heard
     cut_short: u32,
-    /// whether a socket was open before, so opening one now may have missed a sync
-    opened_before: bool,
 }
 
 /// the result of a call through the platform of `R`
@@ -219,19 +220,24 @@ impl<R: ClientRef> Notifications<R> {
             opened_at: 0,
             heard: false,
             cut_short: 0,
-            opened_before: false,
         }
     }
 
-    /// wait for the next sync, or for a socket opened again after an earlier one ended
+    /// wait for the next sync, or for a sign that one may have been missed
+    ///
+    /// The first call opens the socket and gives [`Notification::MaybeMissed`] once it is
+    /// open. Dropping a call loses no notification and keeps an open socket, and the next call
+    /// waits on it. A call dropped before its socket opened, or during the wait before
+    /// opening another, leaves none, and the next call opens one at once, without the rest of
+    /// that wait; so a caller that drops calls often, as with a timeout, waits between them
+    /// itself.
     ///
     /// # Errors
     /// [`Error::Status`] with a `401` when the session token is refused and not renewed, and
     /// the renewal's error when renewing it fails for good. [`Error::Status`] when the
     /// account refuses the socket for another reason no retry would change, such as a 404.
-    /// [`Error::Validation`] for a frame that cannot be read; the next call opens a socket
-    /// again. [`Error::Status`] with a `401` once the library signed out, even for a call
-    /// already waiting.
+    /// [`Error::Status`] with a `401` once the library signed out, even for a call already
+    /// waiting. The next call after an error opens a socket again.
     pub async fn next(&mut self) -> Outcome<Notification, R> {
         let signed_out = self.client.client().raw().signed_out_later();
         let outcome = match select(pin!(self.pump()), pin!(signed_out)).await {
@@ -258,18 +264,16 @@ impl<R: ClientRef> Notifications<R> {
                 let received = socket.receive().await;
                 self.client.client().raw().refuse_signed_out()?;
                 match received {
-                    Ok(Frame::Text(text)) => {
-                        self.heard = true;
-                        if let Some(event) = parse_sync_event(&text)? {
+                    Ok(Frame::Text(text)) => match parse_sync_event(&text) {
+                        Ok(Some(event)) => {
+                            self.heard = true;
                             return Ok(Notification::Synced(event));
                         }
-                    }
-                    Ok(Frame::Binary(bytes)) => {
-                        let kind = ValidationErrorKind::BinaryNotification {
-                            length: bytes.len(),
-                        };
-                        return Err(ValidationError::new(kind).with_text(to_hex(&bytes)).into());
-                    }
+                        Ok(None) => self.heard = true,
+                        // it may be of a sync, or of why the socket is about to close
+                        Err(UnreadableFrame) => return Ok(Notification::MaybeMissed),
+                    },
+                    Ok(Frame::Binary(_)) => return Ok(Notification::MaybeMissed),
                     // an opened socket ending, however it ends, is the account's routine hang-up
                     Ok(Frame::Closed) | Err(_) => {
                         self.socket = None;
@@ -286,9 +290,7 @@ impl<R: ClientRef> Notifications<R> {
                 self.socket = Some(self.open().await?);
                 self.opened_at = crate::now_millis();
                 self.heard = false;
-                if std::mem::replace(&mut self.opened_before, true) {
-                    return Ok(Notification::Reconnected);
-                }
+                return Ok(Notification::MaybeMissed);
             }
         }
     }

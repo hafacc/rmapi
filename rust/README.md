@@ -255,8 +255,9 @@ A version 3 or 5 page is read only, and shows its layers and strokes through
 
 `ClientFiles::notifications` waits for the event the account sends after every sync,
 on a `&Client` or an `&Arc<Client>` as the file reads are.
-It reconnects on its own, and says so with `Notification::Reconnected`, after which a
-caller reads the account again, since a sync may have been missed.
+It reconnects on its own, and gives `Notification::MaybeMissed` each time a socket opens, the
+first included, and for a frame it cannot read, since a sync may have been missed.
+A caller that reads the account at each notification, and at no other time, misses none.
 
 ## Raw
 

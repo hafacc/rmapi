@@ -265,17 +265,6 @@ pub enum ValidationErrorKind {
         /// why it could not be read
         error: crate::files::page::ReadError,
     },
-    /// a notification frame is not json of the shape expected
-    Notification(Cause),
-    /// a notification frame is binary
-    BinaryNotification {
-        /// the number of bytes it held
-        length: usize,
-    },
-    /// a notification has no `message` object
-    NoNotificationMessage,
-    /// a notification's message names no event
-    NoNotificationEvent,
 }
 
 use crate::entities::FileHash;
@@ -344,12 +333,6 @@ impl Display for ValidationErrorKind {
             Self::Page { id, page, .. } => {
                 write!(formatter, "page {page} of document {id} could not be read")
             }
-            Self::Notification(_) => formatter.write_str("a notification is not the json expected"),
-            Self::BinaryNotification { length } => {
-                write!(formatter, "a notification arrived as {length} binary bytes")
-            }
-            Self::NoNotificationMessage => formatter.write_str("a notification carried no message"),
-            Self::NoNotificationEvent => formatter.write_str("a notification carried no event"),
         }
     }
 }
@@ -357,7 +340,7 @@ impl Display for ValidationErrorKind {
 impl StdError for ValidationErrorKind {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::Json(cause) | Self::Notification(cause) => Some(cause.error()),
+            Self::Json(cause) => Some(cause.error()),
             Self::DeviceToken(error) => Some(error),
             Self::SessionToken(error) => Some(error),
             Self::SessionDevice(error) => Some(error),
