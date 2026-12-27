@@ -406,6 +406,23 @@ impl<P: Platform> Library<P> {
         }
     }
 
+    /// whether the store holds each of `hashes`, in the order given, asked a platform's batch
+    /// at a time
+    pub(crate) async fn store_holds(
+        &self,
+        hashes: impl Iterator<Item = FileHash>,
+    ) -> StoreResult<Vec<bool>, P> {
+        let hashes: Vec<FileHash> = hashes.collect();
+        let mut held = Vec::with_capacity(hashes.len());
+        for batch in hashes.chunks(self.client.platform().max_batch().get()) {
+            let mut answers = self.store().has(batch).await.map_err(StoreFailure)?;
+            // one the store gives no answer for reads as not held
+            answers.resize(batch.len(), false);
+            held.append(&mut answers);
+        }
+        Ok(held)
+    }
+
     /// store `bytes` under `hash`
     pub(crate) async fn keep(&self, hash: FileHash, bytes: Bytes) -> StoreResult<(), P> {
         let store = self.store();

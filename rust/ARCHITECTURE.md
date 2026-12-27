@@ -108,7 +108,7 @@ Each module has its own errors.
 | `library::CopyPagesError` | `Document::copy_pages` and `DocumentPage::copy_pages_after`, which may fetch a page to copy; its `LocalCopy` holds the `CopyError` other library errors hold as `Copy`, with the document | `src/library/error.rs` |
 | `SyncError` | `Library::sync` and `sync_with_progress`, and inside `UntilSentError::Sync`; `Save` when the state store fails | `src/library/error.rs` |
 | `FetchError` | `OpenPage::close` and `prune_store`, which may fetch the account's copy of a file | `src/library/error.rs` |
-| `FileError` | `EntryFile::bytes`, `store`, `is_stored` and `local_size_bytes` | `src/library/error.rs` |
+| `FileError` | `EntryFile::bytes`, `store` and `is_stored`, and an item's `store_files`, `unstored_files` and `local_size_bytes` | `src/library/error.rs` |
 | `UntilSentError` | `Library::sync_until_sent` and `sync_until_sent_with_progress` | `src/library/error.rs` |
 | `LoadError` | `Library::load`, inside `LoadFailed`, which gives the client back; `State` when the state store fails | `src/library/journal.rs`, `src/library/loading.rs` |
 | `CopyError` | a local copy a read, an edit or a kept conflict could not read, in the `Copy` case of a library error and `ConflictReason::Unreadable`; an account copy that cannot be read is `ConflictReason::AccountUnreadable` | `src/library/document.rs` |

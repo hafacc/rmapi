@@ -919,15 +919,15 @@ async fn a_document_lists_its_files_and_what_of_them_is_held_here() {
     let listed: u64 = item.files.iter().map(|file| file.size).sum();
     assert_eq!(item.account_size_bytes, listed, "the account's own figure");
 
-    assert_eq!(library.local_size_bytes(doc).await.unwrap(), 0);
+    assert_eq!(library.local_size_bytes(doc, &item.files).await.unwrap(), 0);
     library.body(doc, Some(BodyKind::Epub)).await.unwrap();
     assert_eq!(
-        library.local_size_bytes(doc).await.unwrap(),
+        library.local_size_bytes(doc, &item.files).await.unwrap(),
         b"the epub".len() as u64,
         "only what the store holds counts"
     );
     assert_matches!(
-        library.local_size_bytes(id("nothing")).await,
+        library.local_size_bytes(id("nothing"), &[]).await,
         Err(FileError::NotHeld(_))
     );
 }
@@ -1372,6 +1372,35 @@ async fn progress_reports_every_item_and_reaches_the_total() {
         SyncStatus::default(),
         "and the count goes when the sync does"
     );
+}
+
+#[tokio::test]
+async fn progress_counts_only_the_items_that_need_reading() {
+    let cloud = FakeCloud::default();
+    for index in 0..50 {
+        let name = format!("f{index}");
+        cloud.insert_item(id(&name).text().as_str(), &name, Parent::Root);
+    }
+    let library = library(&cloud);
+    synced(&library).await;
+    let fetched = async || {
+        let mut seen = Vec::new();
+        library
+            .sync_with_progress(&crate::library::SyncOptions::default(), |progress| {
+                if let super::SyncProgress::Fetching(progress) = progress {
+                    seen.push((progress.loaded, progress.total));
+                }
+            })
+            .await
+            .unwrap();
+        seen
+    };
+    assert_eq!(fetched().await, [], "nothing to read");
+
+    for name in ["f3", "f7"] {
+        cloud.edit_metadata(id(name).text().as_str(), |metadata| metadata.starred = true);
+    }
+    assert_eq!(fetched().await, [(0, 2), (1, 2), (2, 2)]);
 }
 
 #[tokio::test]

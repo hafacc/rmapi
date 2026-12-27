@@ -796,6 +796,12 @@ fn native_handles_errors_and_futures_are_send() {
             .await;
         copies.ok()
     });
+    assert_send(&async {
+        let entry = library.entry(item.id())?;
+        entry.store_files_with_progress(|_| {}).await.ok()?;
+        Some(entry.unstored_files().await.ok()?.len())
+    });
+    assert_send(&library.unstored_files());
     assert_send(&library.prune_store());
 }
 

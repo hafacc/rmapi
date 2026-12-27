@@ -2,13 +2,18 @@
 //! templates, stored files, what a purge takes, and an archive
 
 use super::{library, synced};
-use crate::entities::{PageId, Parent};
-use crate::fake::{FakeCloud, id};
+use crate::entities::{FileHash, ItemId, PageId, Parent};
+use crate::fake::{FakeCloud, TestEnv, Unreachable, id};
 use crate::files::{FileName, PagePosition};
 use crate::library::Handles as _;
-use crate::library::HighlightSource;
+use crate::library::{HighlightSource, Library, LibraryOptions};
+use crate::platform::{Blob, MemoryStore, Platform as _, SavedState, Store};
 use crate::test_support::insert_notebook;
+use bytes::Bytes;
 use serde_json::json;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 #[tokio::test]
 async fn a_page_reads_its_highlights_and_template() {
@@ -84,6 +89,144 @@ async fn an_entry_stores_each_of_its_files_by_handle() {
         reads,
         "a stored file is not read again"
     );
+}
+
+/// a notebook `notes` of 40 drawn pages and a pdf, in a library that has
+/// synced without its pages
+async fn an_unstored_notebook() -> (FakeCloud, Library<TestEnv<CountedHas>>, ItemId) {
+    let cloud = FakeCloud::default();
+    let labels: Vec<String> = (0..40).map(|at| format!("p{at}")).collect();
+    let pages: Vec<(&str, Option<Vec<u8>>)> = labels
+        .iter()
+        .map(|label| (label.as_str(), Some(label.repeat(100).into_bytes())))
+        .collect();
+    let doc = insert_notebook(&cloud, "notes", &pages);
+    cloud.put_file(
+        doc.text().as_str(),
+        &format!("{doc}.pdf"),
+        vec![7; 50_000],
+        2_000,
+    );
+    let library = super::reopen(
+        &cloud,
+        CountedHas::default(),
+        &SavedState::default(),
+        &LibraryOptions { fetch_pages: false },
+        super::this_install(),
+    );
+    synced(&library).await;
+    (cloud, library, doc)
+}
+
+/// a memory store that counts its `has` calls
+#[derive(Default)]
+struct CountedHas {
+    blobs: MemoryStore<Unreachable>,
+    asked: AtomicUsize,
+}
+
+impl Store for CountedHas {
+    type Error = Unreachable;
+
+    async fn has(&self, hashes: &[FileHash]) -> Result<Vec<bool>, Unreachable> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.blobs.has(hashes).await
+    }
+
+    async fn get(&self, hash: FileHash) -> Result<Option<Bytes>, Unreachable> {
+        self.blobs.get(hash).await
+    }
+
+    async fn put(&self, blobs: &[Blob]) -> Result<(), Unreachable> {
+        self.blobs.put(blobs).await
+    }
+
+    async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
+        self.blobs.retain(keep).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_entry_s_files_are_stored_together_with_their_progress_in_bytes() {
+    let (cloud, library, doc) = an_unstored_notebook().await;
+    let entry = library.entry(doc).unwrap();
+    let first = entry.file(&FileName::Page(PageId::named("p0"))).unwrap();
+    first.store().await.unwrap();
+    let missing: u64 = entry
+        .unstored_files()
+        .await
+        .unwrap()
+        .map(|file| file.size())
+        .sum();
+
+    let round_trip = Duration::from_millis(80);
+    cloud.pace(round_trip, round_trip);
+    let start = tokio::time::Instant::now();
+    let mut reports = Vec::new();
+    entry
+        .store_files_with_progress(|progress| reports.push((progress.received, progress.size)))
+        .await
+        .unwrap();
+    assert!(
+        start.elapsed() < round_trip * 5,
+        "{:?} for 41 files",
+        start.elapsed()
+    );
+    assert_eq!(reports.first(), Some(&(0, missing)));
+    assert_eq!(reports.last(), Some(&(missing, missing)));
+    assert!(reports.is_sorted());
+    assert_eq!(entry.unstored_files().await.unwrap().len(), 0);
+
+    let mut none = Vec::new();
+    entry
+        .store_files_with_progress(|progress| none.push((progress.received, progress.size)))
+        .await
+        .unwrap();
+    assert_eq!(none, [(0, 0)], "every file was held");
+}
+
+#[tokio::test]
+async fn an_older_handle_counts_the_files_it_was_handed_out_with() {
+    let (cloud, library, doc) = an_unstored_notebook().await;
+    let entry = library.entry(doc).unwrap();
+    entry.store_files().await.unwrap();
+    let size: u64 = entry.files().map(|file| file.size()).sum();
+    let page = format!("{doc}/{}.rm", PageId::named("p0"));
+    cloud.put_file(doc.text().as_str(), &page, vec![1; 9_000], 3_000);
+    synced(&library).await;
+    assert_eq!(entry.unstored_files().await.unwrap().len(), 0);
+    assert_eq!(entry.local_size_bytes().await.unwrap(), size);
+    let entry = library.entry(doc).unwrap();
+    assert!(entry.unstored_files().await.unwrap().len() > 0);
+}
+
+#[tokio::test]
+async fn the_files_not_stored_are_asked_for_a_batch_at_a_time() {
+    let (_, library, doc) = an_unstored_notebook().await;
+    let store = std::sync::Arc::clone(library.client().platform().store());
+    let entry = library.entry(doc).unwrap();
+    let files = entry.files().len();
+    let batches = files.div_ceil(32);
+    let size: u64 = entry.files().map(|file| file.size()).sum();
+
+    store.asked.store(0, Ordering::SeqCst);
+    let unstored: Vec<_> = library.unstored_files().await.unwrap().collect();
+    assert_eq!(store.asked.swap(0, Ordering::SeqCst), batches);
+    assert!(unstored.iter().all(|file| file.id == doc));
+    let missing: u64 = unstored.iter().map(|file| file.size).sum();
+    let by_entry: Vec<_> = entry
+        .unstored_files()
+        .await
+        .unwrap()
+        .map(|file| file.hash())
+        .collect();
+    assert_eq!(store.asked.swap(0, Ordering::SeqCst), batches);
+    assert_eq!(
+        unstored.iter().map(|file| file.hash).collect::<Vec<_>>(),
+        by_entry
+    );
+    assert_eq!(entry.local_size_bytes().await.unwrap(), size - missing);
+    assert_eq!(store.asked.load(Ordering::SeqCst), batches);
 }
 
 #[tokio::test]
@@ -163,7 +306,7 @@ async fn an_archive_handed_out_in_pieces_is_the_archive_written_whole() {
 
     let whole = document.archive(Vec::new()).await.unwrap();
     let mut chunks = document.archive_chunks().await.unwrap();
-    let mut pieces: Vec<bytes::Bytes> = Vec::new();
+    let mut pieces: Vec<Bytes> = Vec::new();
     while let Some(chunk) = chunks.next_chunk().await.unwrap() {
         pieces.push(chunk);
     }

@@ -40,6 +40,18 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   ends, rather than 256 items at a time, so one slow answer no longer holds up the rest.
   They and a library sync hold only the reads under way rather than one for every item, so
   listing 5,000 items takes about 6 MB at most rather than 18.
+- `store_files`, on a library's `Document`, `Folder`, `Template` and `Entry`, fetches the files
+  the store lacks together rather than one after another, with at most 4 PDF or EPUB bodies
+  and 64 other files at once. It and `local_size_bytes` ask the store which files it holds in
+  batches rather than one at a time.
+- `local_size_bytes`, on a library's `Document`, `Folder`, `Template` and `Entry`, counts the
+  files of the item as it was handed out, as `unstored_files` does, and not as a later sync
+  left them.
+- **Breaking:** a library sync's `FetchProgress` counts only the items it has to read: `total`
+  is how many are new or changed, or could not be read before, and no longer how many the
+  account has, and `loaded` no longer counts the ones held already. So a small change in a big
+  account goes from 0 to 100% rather than starting near 99%, and a fetch with nothing to read
+  reports no `SyncProgress::Fetching`. Take the size of the account from `Library::entries`.
 
 ### Added
 
@@ -72,6 +84,13 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   `/var/lib/dbus/machine-id` or else `/etc/machine-id` on Linux and `MachineGuid` on Windows,
   hashed with the user id on macOS and Linux and the user name on Windows, so two users of one
   machine get different ids.
+- `store_files_with_progress`, on a library's `Document`, `Folder`, `Template` and `Entry`,
+  reports each `DownloadProgress` in bytes over all the files the store did not hold.
+- `Library::unstored_files` lists each file of every item whose bytes the platform's store
+  does not hold, and `unstored_files` on one item its own, so an app can show how much there is
+  to fetch for reading offline. They include the `.metadata` and `.content` a sync read but did
+  not store, which the library shows without the store; leave those out to tell which items
+  still miss pages or a body.
 
 ### Fixed
 

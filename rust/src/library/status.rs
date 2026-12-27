@@ -6,13 +6,14 @@ use crate::platform::Platform;
 use crate::poison::lock;
 use std::sync::atomic::Ordering;
 
-/// the progress of a fetch
+/// the progress of a fetch, reported while there are items to read
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct FetchProgress {
-    /// the number of items read or skipped so far
+    /// the number of items read or skipped so far, of those that need reading
     pub loaded: usize,
-    /// the number of items in the account
+    /// the number of items that need reading: those new or changed since the last fetch, and
+    /// those that could not be read
     pub total: usize,
     /// the number of items at a state this device has not seen
     pub discovered: usize,
@@ -88,7 +89,7 @@ pub enum SyncFailureKind {
 pub struct SyncStatus {
     /// the number of syncs in flight, including ones waiting behind another
     pub active: usize,
-    /// the progress of the running fetch, if any
+    /// the progress of the running fetch, if any, once it has found items to read
     pub fetching: Option<FetchProgress>,
     /// the progress of the running write, if any
     pub sending: Option<SendProgress>,

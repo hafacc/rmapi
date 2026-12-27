@@ -220,21 +220,21 @@ impl<P: Platform> Library<P> {
         Ok(stored(&body))
     }
 
-    /// the size in bytes of an item's files that the store holds
-    pub(crate) async fn local_size_bytes(&self, id: ItemId) -> Result<u64, FileError<P::Error>> {
-        let files = lock(&self.state)
-            .ledger
-            .derived
-            .get(id)
-            .map(|item| Arc::clone(&item.files))
-            .ok_or(FileError::NotHeld(id))?;
-        let mut held: u64 = 0;
-        for file in files.iter() {
-            if self.holds(file.hash).await? {
-                held = held.saturating_add(file.size);
-            }
+    /// the size in bytes of those of `files`, which the account lists for the item `id`, that
+    /// the store holds
+    pub(crate) async fn local_size_bytes(
+        &self,
+        id: ItemId,
+        files: &[ItemFile],
+    ) -> Result<u64, FileError<P::Error>> {
+        if lock(&self.state).ledger.derived.get(id).is_none() {
+            return Err(FileError::NotHeld(id));
         }
-        Ok(held)
+        let held = self.store_holds(files.iter().map(|file| file.hash)).await?;
+        let sizes = files.iter().zip(held);
+        Ok(sizes
+            .filter(|(_, held)| *held)
+            .fold(0, |sum, (file, _)| sum.saturating_add(file.size)))
     }
 }
 
