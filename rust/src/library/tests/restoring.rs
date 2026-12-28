@@ -349,6 +349,52 @@ async fn a_delete_queued_here_too_leaves_it_gone() {
     assert_eq!(library.unsent(), 0);
 }
 
+/// a library that renamed a document another device deleted and put it back, unheard, with the
+/// root the account was at before that
+async fn put_back_unheard(
+    cloud: &FakeCloud,
+) -> (
+    crate::library::Library<crate::fake::TestEnv>,
+    (FileHash, u64),
+) {
+    insert_document(cloud, "doc", Parent::Root);
+    let library = library(cloud);
+    synced(&library).await;
+    library.rename(id("doc"), "ours").unwrap();
+    cloud.remove_item(id("doc").text().as_str());
+    let before = (cloud.root_hash(), cloud.generation());
+    cloud.lose_root_write_answers(1);
+    let unheard = library.sync(&crate::library::SyncOptions::default()).await;
+    assert!(unheard.is_err(), "{unheard:?}");
+    assert_eq!(listed(cloud, "doc"), 1, "it landed");
+    (library, before)
+}
+
+#[tokio::test]
+async fn a_purge_after_an_unheard_restore_stands_past_a_stale_root() {
+    for restarted in [false, true] {
+        let cloud = FakeCloud::default();
+        let (mut library, before) = put_back_unheard(&cloud).await;
+        library.purge(id("doc")).unwrap();
+        if restarted {
+            library = reopen(
+                &cloud,
+                MemoryStore::new(),
+                &saved_now(&library),
+                &LibraryOptions::default(),
+                this_install(),
+            );
+        }
+        cloud.answer_roots_with([before]);
+        let _ = library.sync(&crate::library::SyncOptions::default()).await;
+
+        synced(&library).await;
+        assert_eq!(listed(&cloud, "doc"), 0, "restarted: {restarted}");
+        assert!(library.tree().get(id("doc")).is_none());
+        assert_eq!(library.unsent(), 0);
+    }
+}
+
 #[tokio::test]
 async fn a_restore_under_way_survives_a_restart() {
     let cloud = FakeCloud::default();

@@ -16,7 +16,7 @@ pub(crate) use crate::testing::{AUTH_HOST, FakeCloud, RAW_HOST, Unreachable};
 use crate::testing::{CloudOptions, Route};
 use bytes::Bytes;
 use serde_json::Map;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -82,6 +82,8 @@ pub(crate) struct Knobs {
     held_root_answers: AtomicU64,
     /// how many root writes are acted on and not answered yet
     root_writes_waiting: AtomicU64,
+    /// the roots the next root reads are answered with, in order
+    old_roots: Mutex<VecDeque<(FileHash, u64)>>,
     /// blobs whose next read is answered with only the first half of the blob
     pub(crate) cut_reads: Mutex<HashSet<FileHash>>,
     /// blobs whose reads wait unanswered until they are let go
@@ -169,6 +171,11 @@ impl FakeCloud {
             .knobs
             .lost_root_answers
             .store(count, Ordering::SeqCst);
+    }
+
+    /// answer the next root reads with `roots`, one each, whatever the account is at by then
+    pub(crate) fn answer_roots_with(&self, roots: impl IntoIterator<Item = (FileHash, u64)>) {
+        *lock(&self.0.knobs.old_roots) = roots.into_iter().collect();
     }
 
     /// act on the next root write and leave it unanswered until
@@ -490,8 +497,22 @@ impl FakeCloud {
         if !request.retryable {
             lock(&self.0.knobs.calls).once.push(request.url.clone());
         }
-        let answer = self.answer(request);
-        let root_write = Route::of(&request.url) == Some(Route::RootWrite);
+        let route = Route::of(&request.url);
+        let mut answer = self.answer(request);
+        if route == Some(Route::RootRead)
+            && let Ok(response) = &mut answer
+            && response.is_success()
+            && let Some((hash, generation)) = lock(&self.0.knobs.old_roots).pop_front()
+        {
+            let schema = u32::from(lock(&self.0.state).schema);
+            let old = serde_json::json!({
+                "hash": hash,
+                "generation": generation,
+                "schemaVersion": schema,
+            });
+            *response = Response::new(200, old.to_string().into_bytes());
+        }
+        let root_write = route == Some(Route::RootWrite);
         if root_write && take_one(&self.0.knobs.held_root_answers) {
             self.0.knobs.root_writes_waiting.store(1, Ordering::SeqCst);
             while self.0.knobs.root_writes_waiting.load(Ordering::SeqCst) > 0 {

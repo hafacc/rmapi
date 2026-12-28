@@ -489,6 +489,10 @@ For each item and field:
 | changed | none | account's |
 | changed | edit | higher stamp; the account's side is stamped with the item's `lastModified` |
 
+"Edit" and "changed" compare values. A field set and set back here before a sync could
+have sent it is not an edit, so what another device set in between holds, however late ours
+was set back.
+
 After every fetch the base becomes the account, exactly, and queued edits either survive
 this table or are dropped and reported as lost. What we show is the base, with any item
 being restored (below), and the surviving edits applied.
@@ -818,7 +822,8 @@ Choices the design left open:
   with, so it takes a stale one for the account. An edit that sets what that answer showed
   changes nothing and is not sent, and a name or a definition given on top of it can lose to
   one the account already had, which the library had not seen, if that one's time is later.
-- An edit the account already agrees with is settled. The account never having reported
+- An edit the account already agrees with is settled, once the root it was read from is sure
+  (§8.1). The account never having reported
   a reading position does not overrule one of ours.
 - The root a delete replaced is kept in the library state and the sync report
   (`RootBackup`), not written anywhere of its own.
@@ -869,14 +874,35 @@ How:
   a page's ops carry theirs, and a `.content` operation minted from the same file mints the
   same ids. The install takes its author slot on a page before the first op, as it did when
   the op was made, and from the same page it takes the same slot.
-- **The anchor moves only at three moments.** When the account's copy has changed, the
+- **The anchor moves only at these moments.** When the account's copy has changed, the
   two are merged and that is the anchor, so the next edit sees what is shown (erasing a
   stroke the tablet drew needs the anchor to hold it): for a `.content` at the next edit.
   When a writer's copy of a page is closed, the page as the library shows it merged with
   the copy is the anchor (§8.3). A sync that sent everything a
-  file's operations made drops them; operations made while the write was in flight stay
-  on the old anchor and merge again next time. A `.content`'s three-way base is the
-  account's copy its anchor last took in.
+  file's operations made drops them; a page's operations made while the write was in flight
+  stay on the old anchor and merge again next time, by their ids. A `.content`'s or
+  `.template`'s three-way base is the account's copy its anchor last took in, or, for
+  operations made during a write that landed, the local copy that write sent, which becomes
+  their anchor.
+- **Whether a write landed is not always known**: its answer can be lost, or a crash come
+  before the answer is saved. So a `.content`'s or `.template`'s operations keep each point
+  a sync may have sent them at, a load taking all it finds saved as one, and a merge takes
+  the stretches between the points in turn, each against the local copy it started from. A
+  stretch the account already holds changes nothing, and one that undoes an earlier stretch
+  is the only side that changed, so it stands. Merged against the one base, an operation
+  undone during a write would leave ours equal to the base and be taken for another device's
+  edit. The last eight points are kept.
+- **An edit the account seems to hold already is dropped only once the root is sure.** An
+  answer from before a write that landed unheard shows the account without that write, so an
+  edit since then that sets the value back looks already done, though the account holds the
+  other value. The account refuses a write once its root is past the generation the write
+  replaces, so only a root no later than that one is in doubt, or any root for a library
+  just loaded, which does not know what it last wrote. Such a root is written back unchanged
+  (`Client::confirm`) before a queued edit, of an item or of a file, is dropped as done, and
+  a refusal has the sync read the root again. What to drop and what to put back are judged
+  together, once, and the root is confirmed before either is applied. The doubt ends when the
+  root is confirmed or found past those generations, or when a later root write is answered,
+  not with a sync that wrote none.
 - **A sync** rebuilds each edited file, merges it with the account's copy from the fetch,
   and sends only what differs from it. Ours is timed by our last edit, the account's by the
   document's `lastModified`, and the document's `.metadata` is rewritten with our time. A

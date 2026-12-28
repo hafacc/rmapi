@@ -1,6 +1,6 @@
 //! convergence tests over generated edit histories (docs/crdt.md §10)
 
-use super::tests::folders;
+use super::tests::{folders, sync_during};
 use super::tree::Tree;
 use super::{Library, SyncOutcome};
 use crate::entities::InstallId;
@@ -36,6 +36,8 @@ enum Step {
     Define(usize, u8),
     /// a replica syncs
     Sync(usize),
+    /// a replica syncs and takes a step while the account's answer to the write is out
+    SyncDuring(usize, Box<Self>),
     /// a replica's clock jumps ahead
     Advance(usize, u16),
     /// the tablet renames an item, dated with one of a few clocks
@@ -71,6 +73,21 @@ fn clock() -> impl Strategy<Value = Clock> {
 }
 
 fn step(replicas: usize) -> impl Strategy<Value = Step> {
+    prop_oneof![
+        6 => plain_step(replicas),
+        1 => (0..replicas, plain_step(replicas)).prop_map(|(at, step)| {
+            // two syncs of one library take turns
+            let step = match step {
+                Step::Sync(_) => Step::Define(at, 0),
+                other => other,
+            };
+            Step::SyncDuring(at, Box::new(step))
+        }),
+    ]
+}
+
+/// a step that takes no other within it
+fn plain_step(replicas: usize) -> impl Strategy<Value = Step> {
     let replica = 0..replicas;
     prop_oneof![
         (replica.clone(), any::<Index>(), any::<u8>()).prop_map(|(at, item, name)| Step::Rename(
@@ -209,6 +226,12 @@ async fn run(cloud: &FakeCloud, replicas: &[Library<TestEnv>], step: &Step) {
                 .await
                 .expect("a sync");
             assert!(!matches!(outcome, SyncOutcome::Contended { .. }));
+        }
+        Step::SyncDuring(at, during) => {
+            let during = Box::pin(run(cloud, replicas, during));
+            sync_during(cloud, &replicas[*at], during)
+                .await
+                .expect("a sync");
         }
         Step::Advance(at, millis) => {
             replicas[*at]
@@ -445,6 +468,22 @@ async fn alone_loses_nothing(history: Vec<Step>) {
     assert_eq!(authors(&fresh).await, defined);
 }
 
+/// `step`, or a sync for one the tablet or another client takes
+// mapped, so a long run is not aborted for rejecting many
+fn without_the_tablet(step: Step) -> Step {
+    match step {
+        Step::TabletRename(..)
+        | Step::TabletMove(..)
+        | Step::TabletDelete(_)
+        | Step::TabletDefine(..) => Step::Sync(0),
+        Step::SyncDuring(at, during) => match without_the_tablet(*during) {
+            Step::Sync(_) => Step::Sync(at),
+            during => Step::SyncDuring(at, Box::new(during)),
+        },
+        other => other,
+    }
+}
+
 proptest! {
     #![proptest_config(crate::proptest_config(96))]
 
@@ -458,14 +497,7 @@ proptest! {
     #[test]
     fn a_replica_alone_loses_nothing(
         history in proptest::collection::vec(
-            // mapped, so a long run is not aborted for rejecting many
-            step(1).prop_map(|step| match step {
-                Step::TabletRename(..)
-                | Step::TabletMove(..)
-                | Step::TabletDelete(_)
-                | Step::TabletDefine(..) => Step::Sync(0),
-                other => other,
-            }),
+            step(1).prop_map(without_the_tablet),
             0..40,
         )
     ) {

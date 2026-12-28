@@ -3,10 +3,10 @@
 
 use super::document::{
     ConflictReason, ContentConflict, ContentOp, EditableFile, FileEdits, FileOp, Kept, Logged, Ops,
-    Pending, apply_content, content_bytes, content_hash, read_content, read_page, read_template,
-    refusal, replay_content, replay_page, replay_template,
+    Pending, SentAt, apply_content, content_bytes, content_hash, read_content, read_page,
+    read_template, refusal, replay_content, replay_page, replay_template,
 };
-use super::ledger::{FileOutcome, FileResult, Ledger};
+use super::ledger::{FileOutcome, FileResult, Ledger, SentCopies};
 use super::pass::{BODY_CONCURRENCY, PAGE_CONCURRENCY};
 use super::report::FileConflict;
 use super::report::{DocumentFile, OverwrittenFields};
@@ -161,7 +161,8 @@ impl Made {
 
 /// whether two lists of a file's edits are the same, by what [`Made`] holds
 fn same_edits(left: Option<&FileEdits>, right: Option<&FileEdits>) -> bool {
-    left.map(Made::of) == right.map(Made::of)
+    let points = |edits: Option<&FileEdits>| edits.map(|edits| edits.sent.clone());
+    left.map(Made::of) == right.map(Made::of) && points(left) == points(right)
 }
 
 pub(crate) struct PageFile;
@@ -744,6 +745,76 @@ impl<P: Platform> Library<P> {
         }
     }
 
+    /// the value `ours` that `edits` make merged with the account's copy `theirs`, or why it
+    /// does not merge
+    ///
+    /// Each stretch of edits between two points that may have been sent is merged on its own,
+    /// against the local copy it started from.
+    async fn merged_onto<K: Kind>(
+        &self,
+        edits: &FileEdits,
+        ours: &K::Value,
+        theirs: K::Value,
+        theirs_at: u64,
+    ) -> StoreResult<Result<Merging<K::Value>, ConflictReason>, P> {
+        // boxed to keep it out of the future
+        let merging = Box::pin(self.merge_stretches::<K>(edits, ours, theirs, theirs_at));
+        match merging.await {
+            Ok(merged) => Ok(merged),
+            Err(CopyFailure::Copy(error)) => Ok(Err(ConflictReason::Unreadable(error))),
+            Err(CopyFailure::Store(error)) => Err(StoreFailure(error)),
+        }
+    }
+
+    /// [`merged_onto`](Self::merged_onto), failing if a local copy cannot be read
+    async fn merge_stretches<K: Kind>(
+        &self,
+        edits: &FileEdits,
+        ours: &K::Value,
+        theirs: K::Value,
+        theirs_at: u64,
+    ) -> CopyResult<Result<Merging<K::Value>, ConflictReason>, P> {
+        let uuid = self.stamps.uuid();
+        let mut merging = Merging {
+            value: theirs,
+            points: Vec::new(),
+            clashes: Vec::new(),
+        };
+        let mut base = self.base_of::<K>(edits).await?;
+        let mut from = 0;
+        for point in &edits.sent {
+            let anchor = self.blob(point.anchor).await?;
+            // only the last copy the edits are made to has had any
+            let (ops, stretch) = if point.anchor == edits.anchor {
+                (edits.between(0, point.ops), edits.between(from, point.ops))
+            } else {
+                (Ops::new(), Ops::new())
+            };
+            let copy = K::replay(&anchor, point.anchor, uuid, &ops)?;
+            let merged = K::merge(
+                base.as_ref(),
+                (&copy, point.changed_at),
+                (&merging.value, theirs_at),
+                (&stretch, uuid),
+            );
+            if let Err(reason) = merging.take(merged) {
+                return Ok(Err(reason));
+            }
+            merging
+                .points
+                .push((point.changed_at, Bytes::from(K::write(&merging.value))));
+            base = Some(copy);
+            from = point.ops;
+        }
+        let merged = K::merge(
+            base.as_ref(),
+            (ours, edits.changed_at),
+            (&merging.value, theirs_at),
+            (&edits.between(from, edits.ops.len()), uuid),
+        );
+        Ok(merging.take(merged).map(|()| merging))
+    }
+
     /// a file as this device shows it, if any, and a new anchor if the account's copy changed
     pub(crate) async fn shown_file<K: Kind>(
         &self,
@@ -769,6 +840,8 @@ impl<P: Platform> Library<P> {
                 merged_with: found.theirs,
                 changed_at: 0,
                 ops: Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             };
             return Ok((Some(edits), Some(value)));
         };
@@ -802,25 +875,27 @@ impl<P: Platform> Library<P> {
         let ours = self.ours::<K>(edits, self.stamps.uuid()).await?;
         let theirs = K::read(&bytes, hash)?;
         // without the last merged copy they do not merge, and the sync reports it
-        let merged = match self.base_of::<K>(edits).await {
-            Ok(base) => K::merge(
-                base.as_ref(),
-                (&ours, edits.changed_at),
-                (&theirs, found.theirs_at),
-                (&edits.ops, self.stamps.uuid()),
-            )
-            .ok(),
-            Err(CopyFailure::Copy(_)) => None,
-            Err(error) => return Err(error),
-        };
-        let Some((merged, _)) = merged else {
+        let Ok(Merging { value, points, .. }) = self
+            .merged_onto::<K>(edits, &ours, theirs, found.theirs_at)
+            .await?
+        else {
             return Ok((None, Some(ours)));
         };
-        let bytes = K::write(&merged);
+        let bytes = K::write(&value);
         let anchor = FileHash::of(&bytes);
         self.keep_new(anchor, Bytes::from(bytes)).await?;
-        self.remember_merge::<K>(edits, hash, (anchor, &merged));
-        Ok((Some(edits.merged(anchor, hash)), Some(merged)))
+        self.remember_merge::<K>(edits, hash, (anchor, &value));
+        let mut merged = edits.merged(anchor, hash);
+        for (changed_at, bytes) in points {
+            let anchor = FileHash::of(&bytes);
+            self.keep_new(anchor, bytes).await?;
+            merged.sent_at(SentAt {
+                anchor,
+                ops: 0,
+                changed_at,
+            });
+        }
+        Ok((Some(merged), Some(value)))
     }
 
     /// keep the merge of `edits` with the account's copy `theirs` for the next read
@@ -954,19 +1029,11 @@ impl<P: Platform> Library<P> {
         match theirs {
             Some((hash, bytes)) if Some(hash) != edits.merged_with => {
                 let theirs = ContentFile::read(&bytes, hash)?;
-                let base = match self.base_of::<ContentFile>(&edits).await {
-                    Ok(base) => base,
-                    Err(CopyFailure::Copy(_)) => return Ok(Some(ours)),
-                    Err(error) => return Err(error),
-                };
-                let merged = ContentFile::merge(
-                    base.as_ref(),
-                    (&ours, edits.changed_at),
-                    (&theirs, item.name.stamp.millis),
-                    (&edits.ops, self.stamps.uuid()),
-                );
+                let merged = self
+                    .merged_onto::<ContentFile>(&edits, &ours, theirs, item.name.stamp.millis)
+                    .await?;
                 // a file that does not merge shows as ours until a sync reports it
-                Ok(Some(merged.map_or(ours, |(merged, _)| merged)))
+                Ok(Some(merged.map_or(ours, |merged| merged.value)))
             }
             _ => Ok(Some(ours)),
         }
@@ -1222,6 +1289,8 @@ impl<P: Platform> Library<P> {
                         merged_with: None,
                         changed_at: stamp.millis,
                         ops: Ops::new(),
+                        sent: Vec::new(),
+                        list: 0,
                     },
                 });
             }
@@ -1276,6 +1345,8 @@ impl<P: Platform> Library<P> {
             merged_with: Some(anchor),
             changed_at: 0,
             ops: Ops::new(),
+            sent: Vec::new(),
+            list: 0,
         };
         Ok((Some(edits), empty))
     }
@@ -1616,6 +1687,8 @@ impl<P: Platform> Library<P> {
                     merged_with: None,
                     changed_at: stamp.millis,
                     ops: Ops::new(),
+                    sent: Vec::new(),
+                    list: 0,
                 },
             });
             Arc::clone(&state.ledger.shown)
@@ -1889,8 +1962,10 @@ impl<P: Platform> Library<P> {
             id: *id,
             file: *file,
             anchor: edits.anchor,
+            list: edits.list,
             cut: edits.ops.len(),
             result,
+            sent: None,
         };
         let theirs = match self
             .account_copy_unmerged(id, *file, item, Some(edits))
@@ -1908,6 +1983,7 @@ impl<P: Platform> Library<P> {
             mut hash,
             value,
             mut clashes,
+            ours,
         } = match self.settled_bytes::<K>(edits, item, uuid, theirs).await? {
             Ok(settling) => settling,
             Err(reason) => {
@@ -1947,8 +2023,16 @@ impl<P: Platform> Library<P> {
                 fields: crate::files::Overwritten::new(clashes),
             });
         }
+        let (ours, ours_bytes) = match ours {
+            Some(ours) => ours,
+            None => (hash, bytes.clone()),
+        };
+        // what edits made while this is sent continue from
+        if K::THREE_WAY && ours != edits.anchor {
+            self.keep_new(ours, ours_bytes).await?;
+        }
         if copy_hash(*file, item) != Some(hash) {
-            if hash != edits.anchor {
+            if hash != edits.anchor && (hash != ours || !K::THREE_WAY) {
                 self.keep_new(hash, bytes.clone()).await?;
             }
             settled.merged.push(DocumentFile {
@@ -1968,7 +2052,10 @@ impl<P: Platform> Library<P> {
             );
         }
         settled.landed.push((*id, landed));
-        settled.outcomes.push(outcome(FileResult::Landed));
+        settled.outcomes.push(FileOutcome {
+            sent: K::THREE_WAY.then_some(SentCopies { ours, landed: hash }),
+            ..outcome(FileResult::Landed)
+        });
         Ok(())
     }
 
@@ -1996,6 +2083,7 @@ impl<P: Platform> Library<P> {
                 hash: edits.anchor,
                 value: None,
                 clashes: Vec::new(),
+                ours: None,
             };
             match &theirs {
                 None => return Ok(Ok(unmerged(anchor))),
@@ -2009,6 +2097,7 @@ impl<P: Platform> Library<P> {
                                 bytes,
                                 value: None,
                                 clashes: Vec::new(),
+                                ours: None,
                             }
                         }));
                     }
@@ -2022,35 +2111,33 @@ impl<P: Platform> Library<P> {
             }
             Err(CopyFailure::Store(error)) => return Err(SyncError::Store(error)),
         };
-        let merged = match theirs {
+        let (value, clashes, ours) = match theirs {
             Some((hash, bytes)) => {
                 let Ok(theirs) = K::read(&bytes, hash) else {
                     return Ok(Err(ConflictReason::AccountUnreadable));
                 };
-                let base = match self.base_of::<K>(edits).await {
-                    Ok(base) => base,
-                    Err(CopyFailure::Copy(error)) => {
-                        return Ok(Err(ConflictReason::Unreadable(error)));
-                    }
-                    Err(CopyFailure::Store(error)) => return Err(SyncError::Store(error)),
+                let merged = self
+                    .merged_onto::<K>(edits, &ours, theirs, item.name.stamp.millis)
+                    .await?;
+                let Merging { value, clashes, .. } = match merged {
+                    Ok(merged) => merged,
+                    Err(reason) => return Ok(Err(reason)),
                 };
-                K::merge(
-                    base.as_ref(),
-                    (&ours, edits.changed_at),
-                    (&theirs, item.name.stamp.millis),
-                    (&edits.ops, self.stamps.uuid()),
-                )
+                let ours = K::THREE_WAY.then(|| {
+                    let bytes = Bytes::from(K::write(&ours));
+                    (FileHash::of(&bytes), bytes)
+                });
+                (value, clashes, ours)
             }
-            None => Ok((ours, Vec::new())),
+            None => (ours, Vec::new(), None),
         };
-        Ok(merged.map(|(merged, clashes)| {
-            let bytes = Bytes::from(K::write(&merged));
-            Settling {
-                hash: FileHash::of(&bytes),
-                bytes,
-                value: Some(merged),
-                clashes,
-            }
+        let bytes = Bytes::from(K::write(&value));
+        Ok(Ok(Settling {
+            hash: FileHash::of(&bytes),
+            bytes,
+            value: Some(value),
+            clashes,
+            ours,
         }))
     }
 }
@@ -2063,6 +2150,35 @@ struct Settling<V> {
     value: Option<V>,
     /// the fields both sides changed
     clashes: Vec<String>,
+    /// the hash and bytes of the local copy the edits make, if they are not the account's
+    ours: Option<(FileHash, Bytes)>,
+}
+
+/// a file's edits merged onto the account's copy
+struct Merging<V> {
+    value: V,
+    /// the merge of the edits by each point that may have been sent, as the time of the latest
+    /// and the bytes
+    points: Vec<(u64, Bytes)>,
+    /// the fields both sides changed
+    clashes: Vec<String>,
+}
+
+impl<V> Merging<V> {
+    /// go on from the merge of the next stretch of edits
+    fn take(
+        &mut self,
+        merged: Result<(V, Vec<String>), ConflictReason>,
+    ) -> Result<(), ConflictReason> {
+        let (value, clashes) = merged?;
+        self.value = value;
+        for field in clashes {
+            if !self.clashes.contains(&field) {
+                self.clashes.push(field);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// the hash of the account's copy of `file`, as the item lists it

@@ -121,6 +121,15 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   author id that it saves with its first edit, where it used one derived from the device and
   the client's name. State an earlier version saved still loads, and is covered too: its first
   answer from the account is checked, unless it is the state saved.
+- An edit made to a document, folder or template while a sync is writing is no longer lost, as
+  when a tag added just before is removed or a font is set back. An edit that undoes one the
+  sync carries looked like the account's copy being newer, so the library and the account both
+  kept what was undone and nothing was left to send. One was also dropped when another device's
+  change and an edit set back had made the library's copy the same as one it sent before. It
+  holds too when the write lands and its answer is lost, or when the app is killed before the
+  answer is saved, however often it is restarted before the next sync. Page drawings were never
+  affected, and renames, moves and stars only when the next answer from the account was from
+  before the write that landed.
 - A client or library follows an account that really went back to an older state, as a server
   restored from a backup does, instead of showing the newer state and failing every write
   until it restarts. When an answer is older than one it has seen, `Client::refresh` writes
@@ -134,6 +143,9 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   `NativePlatform` it failed when that call finished while it ran, and on an account with
   nothing in it, it removed the directory the file was about to go in. Another store could
   delete the blob then, as it was told to keep nothing, just as by a sign-out.
+- An item purged in a library stays purged when the library had put it back after another
+  device purged it, the answer to that write was lost, and the account's next answer was from
+  before it. The purge was dropped as already done, so the item came back.
 
 ## [0.1.3] - 2026-11-29
 

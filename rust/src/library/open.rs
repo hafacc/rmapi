@@ -4,7 +4,7 @@ mod copies;
 #[cfg(test)]
 mod single_edits;
 
-use super::document::{EditableFile, FileEdits, FileOp, Logged, Ops, PageOp, Pending};
+use super::document::{EditableFile, FileEdits, FileKey, FileOp, Logged, Ops, PageOp, Pending};
 use super::{Document, DocumentPage, FetchError, LibraryRef, OpenResult};
 use crate::client::PageClaim;
 use crate::entities::{FileHash, ItemId, PageId};
@@ -14,9 +14,6 @@ use crate::poison::lock;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::ops::{Deref, DerefMut};
-
-/// the key the library holds a document file's edits under
-type FileKey = (ItemId, EditableFile);
 
 /// the writer holding a page
 #[derive(Debug)]
@@ -137,6 +134,8 @@ impl<R: LibraryRef> CopyLog<R> {
                     merged_with: None,
                     changed_at: 0,
                     ops: Ops::new(),
+                    sent: Vec::new(),
+                    list: 0,
                 },
             });
             self.logged = true;

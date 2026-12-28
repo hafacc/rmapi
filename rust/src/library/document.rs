@@ -503,6 +503,9 @@ pub(crate) struct Logged {
 /// a file's edits since its anchor, oldest first, shared so a copy of them is free
 pub(crate) type Ops = imbl::Vector<Logged>;
 
+/// a file, by its item
+pub(crate) type FileKey = (ItemId, EditableFile);
+
 /// one document file's local edits
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FileEdits {
@@ -515,7 +518,34 @@ pub(crate) struct FileEdits {
     /// the edits since the anchor, oldest first
     #[serde(serialize_with = "save_ops", deserialize_with = "load_ops")]
     pub(crate) ops: Ops,
+    /// the points at which the account may have been sent the edits, oldest first
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) sent: Vec<SentAt>,
+    /// which list of the file's edits this is, a new number each time the edits start again
+    /// from another anchor; not saved
+    #[serde(skip)]
+    pub(crate) list: u64,
 }
+
+/// a point in a file's edits that a sync may have sent the account
+///
+/// Whether a write landed is not always known, as when its answer is lost. A merge makes the
+/// edits up to each point against the account's copy, which changes nothing if they landed,
+/// and those after it against the local copy at the point, so one that undoes a sent edit
+/// holds either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SentAt {
+    /// the hash of the local copy the point is counted from
+    pub(crate) anchor: FileHash,
+    /// the number of edits made to that copy by then
+    pub(crate) ops: usize,
+    /// the time of the latest edit by then, in epoch milliseconds
+    pub(crate) changed_at: u64,
+}
+
+/// the points a file's edits keep; past it the oldest goes, and only an edit that undoes one
+/// sent before it could then be taken for an old one
+const SENT_KEPT: usize = 8;
 
 impl FileEdits {
     /// these edits made into the anchor `anchor`, which has merged in the account's copy
@@ -526,15 +556,53 @@ impl FileEdits {
             merged_with: Some(with),
             changed_at: self.changed_at,
             ops: Ops::new(),
+            sent: Vec::new(),
+            list: 0,
         }
+    }
+
+    /// the edits up to `through` that follow the first `from`
+    pub(crate) fn between(&self, from: usize, through: usize) -> Ops {
+        self.ops.iter().take(through).skip(from).cloned().collect()
+    }
+
+    /// add a point the account may have been sent the edits at, if the last is another, and
+    /// return whether it is
+    pub(crate) fn sent_at(&mut self, point: SentAt) -> bool {
+        let same = |last: &SentAt| (last.anchor, last.ops) == (point.anchor, point.ops);
+        let new = !self.sent.last().is_some_and(same);
+        if new {
+            self.sent.push(point);
+            let surplus = self.sent.len().saturating_sub(SENT_KEPT);
+            self.sent.drain(..surplus);
+        }
+        new
+    }
+
+    /// the point after the first `ops` edits
+    pub(crate) const fn point(&self, ops: usize) -> SentAt {
+        SentAt {
+            anchor: self.anchor,
+            ops,
+            changed_at: self.changed_at,
+        }
+    }
+
+    /// the hash of each blob the edits need
+    pub(crate) fn blobs(&self) -> impl Iterator<Item = FileHash> {
+        std::iter::once(self.anchor)
+            .chain(self.merged_with)
+            .chain(self.sent.iter().map(|point| point.anchor))
     }
 }
 
+// `list` is left out, as it says which list this is and not what it holds
 impl PartialEq for FileEdits {
     fn eq(&self, other: &Self) -> bool {
         self.anchor == other.anchor
             && self.merged_with == other.merged_with
             && self.changed_at == other.changed_at
+            && self.sent == other.sent
             && (self.ops.ptr_eq(&other.ops) || self.ops == other.ops)
     }
 }

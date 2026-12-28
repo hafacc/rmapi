@@ -36,8 +36,7 @@ impl<P: Platform> Library<P> {
             let kept = state.ledger.kept.iter().map(|kept| &kept.edits);
             let copies = state.ledger.copies.values();
             for edits in edits.chain(kept).chain(copies) {
-                keep.insert(edits.anchor);
-                keep.extend(edits.merged_with);
+                keep.extend(edits.blobs());
             }
             keep.extend(state.open.copies());
             keep.extend(state.ledger.let_go.iter().map(|(_, hash)| *hash));

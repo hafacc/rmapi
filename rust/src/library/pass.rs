@@ -163,13 +163,14 @@ impl<P: Platform> Library<P> {
         // a round that gives something up stages again without counting, and each gives up
         // at least one item, so those rounds end
         while retries < MAX_ATTEMPTS {
-            let fetched = self.fetch(on_progress).await?;
-            report.skipped = fetched.skipped;
-            report.discovered = fetched.discovered;
-            let Fetched { root, snapshot, .. } = fetched;
-            let staged = self
-                .fold_in(&root, &snapshot, report)
-                .withholding(&report.skipped);
+            let mut fetched = self.fetch(on_progress).await?;
+            let Some(staged) = self.take_in(&mut fetched, report).await? else {
+                retries = retries.saturating_add(1);
+                continue;
+            };
+            let Fetched {
+                mut root, snapshot, ..
+            } = fetched;
 
             let mut mutations = mutations_for(&staged.base, &staged.snapshot);
             let files = self
@@ -189,6 +190,10 @@ impl<P: Platform> Library<P> {
                 continue;
             }
             if mutations.is_empty() {
+                if staged.has_edits() && !self.confirmed(&mut root).await? {
+                    retries = retries.saturating_add(1);
+                    continue;
+                }
                 // the account holds the projection, as after a write whose answer was lost
                 let mut landed = (*staged.snapshot).clone();
                 files.land(&mut landed);
@@ -204,22 +209,7 @@ impl<P: Platform> Library<P> {
                 return Ok(Landed::UpToDate);
             }
 
-            let bodies = bodies_of(&mutations).count();
-            let body_bytes = body_bytes(&mutations);
-            let sent = self
-                .client
-                .commit_reporting(&mutations, root.generation, |sent, total| {
-                    let progress = SendProgress {
-                        sent: bodies.saturating_add(sent.files),
-                        total: bodies.saturating_add(total.files),
-                        sent_bytes: body_bytes.saturating_add(sent.bytes),
-                        total_bytes: body_bytes.saturating_add(total.bytes),
-                    };
-                    lock(&self.state).sending = Some(progress.clone());
-                    on_progress(SyncProgress::Sending(progress));
-                })
-                .await;
-            match sent {
+            match self.write(&mutations, &root, on_progress).await {
                 Ok(outcome) => {
                     let mut landed = landed(&staged.snapshot, &outcome);
                     files.land(&mut landed);
@@ -266,6 +256,62 @@ impl<P: Platform> Library<P> {
         Ok(Landed::Contended { retries })
     }
 
+    /// send `mutations` in one write that replaces `root`
+    async fn write(
+        &self,
+        mutations: &[Mutation],
+        root: &RootInfo,
+        on_progress: &mut impl FnMut(SyncProgress),
+    ) -> Result<CommitOutcome, crate::Error<P::Error>> {
+        let bodies = bodies_of(mutations).count();
+        let body_bytes = body_bytes(mutations);
+        lock(&self.state).ledger.writes_over(root.generation);
+        let answer = self
+            .client
+            .commit_reporting(mutations, root.generation, |sent, total| {
+                let progress = SendProgress {
+                    sent: bodies.saturating_add(sent.files),
+                    total: bodies.saturating_add(total.files),
+                    sent_bytes: body_bytes.saturating_add(sent.bytes),
+                    total_bytes: body_bytes.saturating_add(total.bytes),
+                };
+                lock(&self.state).sending = Some(progress.clone());
+                on_progress(SyncProgress::Sending(progress));
+            })
+            .await;
+        // a batch that applied nothing wrote no root, so it says nothing of an earlier write
+        if answer
+            .as_ref()
+            .is_ok_and(|outcome| !outcome.applied.is_empty())
+        {
+            lock(&self.state).ledger.heard();
+        }
+        answer
+    }
+
+    /// whether the account is really at `root` and holds `account`, for edits it seems to hold
+    /// already to be dropped, taking the generation it has then if it was asked
+    // an answer from before a write that landed unheard can show what an edit since set back
+    async fn confirmed(&self, root: &mut RootInfo) -> SyncResult<bool, P> {
+        let in_doubt = lock(&self.state)
+            .ledger
+            .may_predate_a_write(root.generation);
+        if !in_doubt {
+            return Ok(true);
+        }
+        match self.client.confirm(*root).await {
+            Ok(now) if now.hash == root.hash => {
+                *root = now;
+                lock(&self.state).ledger.heard();
+                Ok(true)
+            }
+            // another call moved the account meanwhile
+            Ok(_) => Ok(false),
+            Err(error) if error.is_generation_conflict() => Ok(false),
+            Err(error) => Err(SyncError::Account(error)),
+        }
+    }
+
     /// record that a pass landed
     fn land(&self, staged: &Staged, files: &Settled, landing: Landing) {
         let now = crate::now_millis();
@@ -284,17 +330,39 @@ impl<P: Platform> Library<P> {
         });
     }
 
-    /// take a fetched account in as the base and stage what there is to send
-    fn fold_in(&self, root: &RootInfo, account: &Tree, report: &mut SyncReport) -> Staged {
+    /// [`fold_in`](Self::fold_in) `fetched`, confirming its root if that is asked for, or
+    /// return `None` if the account is past it
+    async fn take_in(
+        &self,
+        fetched: &mut Fetched,
+        report: &mut SyncReport,
+    ) -> SyncResult<Option<Staged>, P> {
+        loop {
+            if let Some(staged) = self.fold_in(fetched, report) {
+                return Ok(Some(staged));
+            }
+            // a root that is confirmed is no longer in doubt, so this goes round once
+            if !self.confirmed(&mut fetched.root).await? {
+                return Ok(None);
+            }
+        }
+    }
+
+    /// take a fetched account in as the base and stage what there is to send, less the edits
+    /// of what could not be read, or return `None` if its root must be confirmed first
+    fn fold_in(&self, fetched: &Fetched, report: &mut SyncReport) -> Option<Staged> {
         let now = crate::now_millis();
         let (tidied, staged) = self.transition_state(|state| {
             let open = state.open.documents();
-            let tidied = state.ledger.fetched_holding(root, account, now, &open);
-            (tidied, state.ledger.stage())
-        });
+            let ledger = &mut state.ledger;
+            let tidied = ledger.fetched_holding(&fetched.root, &fetched.snapshot, now, &open)?;
+            Some((tidied, ledger.stage()))
+        })?;
+        report.discovered = fetched.discovered;
+        report.skipped.clone_from(&fetched.skipped);
         report.lost_edits.extend(tidied.lost);
         report.conflicts.extend(tidied.conflicts);
-        staged
+        Some(staged.withholding(&report.skipped))
     }
 
     async fn fetch(&self, on_progress: &mut impl FnMut(SyncProgress)) -> SyncResult<Fetched, P> {

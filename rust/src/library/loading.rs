@@ -24,6 +24,11 @@ struct ReadState {
 /// `ledger` once every saved record is replayed into it
 fn settled(mut ledger: Ledger) -> Ledger {
     ledger.reproject();
+    ledger.loaded_edits_may_be_sent();
+    // a library with nothing saved has written nothing
+    if ledger.last_seq() > 0 {
+        ledger.loaded();
+    }
     ledger.changes_log.reset();
     // edits queued before loading count as position one
     ledger.edits = u64::from(!ledger.changes.is_empty() || !ledger.documents.is_empty());

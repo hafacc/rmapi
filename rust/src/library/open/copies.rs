@@ -242,6 +242,8 @@ impl<P: Platform> Library<P> {
                         merged_with,
                         changed_at: before.max(copy.changed_at),
                         ops: Ops::new(),
+                        sent: Vec::new(),
+                        list: 0,
                     },
                 });
                 ledger.close_copy(*id, *file, Some(writer.highest_counter()));
