@@ -43,7 +43,9 @@
 //!               for a missing folder or a parent cycle, which makes it stray
 //! 104  u32      the place in the page order of the page last opened, counting from zero,
 //!               when flag 32 is set
-//! 108           four zero bytes
+//! 108  u32      how many pages it has, as the library's `page_count` counts them, 0 for a folder
+//!               or a template; its top bit is set when it needs page ids, as `needs_page_ids`
+//!               says
 //! ```
 //!
 //! A file:
@@ -143,6 +145,8 @@ const HAS_EPUB: u8 = 16;
 const HAS_LAST_OPENED: u8 = 32;
 const IS_TEMPLATE: u8 = 64;
 const UNREADABLE: u8 = 128;
+/// the bit of an item's page count that says it needs page ids
+const NEEDS_PAGE_IDS: u32 = 1 << 31;
 
 /// the most bytes a list of `count` records of `record` bytes takes, with its padding
 const fn list_room(count: usize, record: usize) -> usize {
@@ -187,6 +191,9 @@ pub(crate) trait Shown {
     fn is_template(&self) -> bool;
     /// the place in the page order of the page last opened
     fn last_opened_index(&self) -> Option<u32>;
+    /// how many pages it has, 0 for a folder or a template
+    fn page_count(&self) -> u32;
+    fn needs_page_ids(&self) -> bool;
     fn tags(&self) -> impl Iterator<Item = &str>;
     fn files(&self) -> impl Iterator<Item = ShownFile<'_>> + Clone;
 }
@@ -253,6 +260,17 @@ impl<R: LibraryRef + Clone> Shown for ShownEntry<R> {
             Entry::Document(document) => document.last_opened_index(),
             _ => None,
         }
+    }
+
+    fn page_count(&self) -> u32 {
+        match &self.0 {
+            Entry::Document(document) => document.page_count(),
+            _ => 0,
+        }
+    }
+
+    fn needs_page_ids(&self) -> bool {
+        matches!(&self.0, Entry::Document(document) if document.needs_page_ids())
     }
 
     fn tags(&self) -> impl Iterator<Item = &str> {
@@ -393,7 +411,12 @@ fn put_item(writer: &mut Writer, item: &impl Shown) {
         Top::Stray => 2,
     });
     out.u32(last_opened.unwrap_or(0));
-    out.zeros(4);
+    let count = item.page_count().min(NEEDS_PAGE_IDS - 1);
+    out.u32(if item.needs_page_ids() {
+        count | NEEDS_PAGE_IDS
+    } else {
+        count
+    });
 }
 
 /// encode `count` items and `gone` removed ids, where `items` lists the items afresh on
@@ -489,6 +512,7 @@ pub enum ParentView {
     clippy::struct_excessive_bools,
     reason = "one field per flag an item carries"
 )]
+#[non_exhaustive]
 pub struct ItemView {
     /// the item's id
     pub id: [u8; 16],
@@ -526,6 +550,10 @@ pub struct ItemView {
     pub file_type: u8,
     /// the place in the page order of the page last opened
     pub last_opened_index: Option<u32>,
+    /// how many pages it has
+    pub page_count: u32,
+    /// whether it is an EPUB the tablet never laid out, which lists no page ids
+    pub needs_page_ids: bool,
 }
 
 /// a buffer read back
@@ -580,6 +608,7 @@ fn item(reader: &Reader<'_>, at: usize) -> Result<ItemView, Malformed> {
         return Err(Malformed::Value { at });
     }
     let folder = || reader.item_id(offset_by(at, 16)?);
+    let page_count = reader.u32(offset_by(at, 108)?)?;
     Ok(ItemView {
         id,
         parent: match reader.u8(offset_by(at, 102)?)? {
@@ -629,6 +658,8 @@ fn item(reader: &Reader<'_>, at: usize) -> Result<ItemView, Malformed> {
         last_opened_index: has(HAS_LAST_OPENED)
             .then(|| reader.u32(offset_by(at, 104)?))
             .transpose()?,
+        page_count: page_count & !NEEDS_PAGE_IDS,
+        needs_page_ids: page_count & NEEDS_PAGE_IDS != 0,
     })
 }
 

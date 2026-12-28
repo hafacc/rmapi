@@ -592,6 +592,10 @@ fn any_file_name(id: ItemId, text: &str, hash: FileHash) -> FileName {
 
 /// an item of a library, as the encoder reads it
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per flag an item carries"
+)]
 struct Made {
     id: ItemId,
     name: String,
@@ -607,6 +611,8 @@ struct Made {
     document_kind: Option<DocumentKind>,
     template: bool,
     last_opened_index: Option<u32>,
+    page_count: u32,
+    needs_page_ids: bool,
 }
 
 impl ShownItem for Made {
@@ -656,6 +662,14 @@ impl ShownItem for Made {
 
     fn last_opened_index(&self) -> Option<u32> {
         self.last_opened_index
+    }
+
+    fn page_count(&self) -> u32 {
+        self.page_count
+    }
+
+    fn needs_page_ids(&self) -> bool {
+        self.needs_page_ids
     }
 
     fn tags(&self) -> impl Iterator<Item = &str> {
@@ -725,6 +739,14 @@ impl<T: ShownItem> ShownItem for &T {
         T::last_opened_index(self)
     }
 
+    fn page_count(&self) -> u32 {
+        T::page_count(self)
+    }
+
+    fn needs_page_ids(&self) -> bool {
+        T::needs_page_ids(self)
+    }
+
     fn tags(&self) -> impl Iterator<Item = &str> {
         T::tags(self)
     }
@@ -749,11 +771,12 @@ fn any_made() -> impl Strategy<Value = Made> {
         vec(any_text(), 0..3),
         0u8..3,
     );
-    (fields, registers, option::of(any::<u32>())).prop_map(
+    let counts = (option::of(any::<u32>()), 0u32..1 << 31, any::<bool>());
+    (fields, registers, counts).prop_map(
         |(
             (id, (shape, file_type), (account_size_bytes, hash), files, pages),
             ((name, modified_at), (parent, folder), (starred, unreadable), tags, top),
-            last_opened_index,
+            (last_opened_index, page_count, needs_page_ids),
         )| Made {
             id,
             name,
@@ -793,6 +816,8 @@ fn any_made() -> impl Strategy<Value = Made> {
             }),
             template: shape == 2,
             last_opened_index: last_opened_index.filter(|_| shape == 1),
+            page_count: if shape == 1 { page_count } else { 0 },
+            needs_page_ids: needs_page_ids && shape == 1,
         },
     )
 }
@@ -858,6 +883,8 @@ fn assert_made(read: &library::ItemView, made: &Made) {
         }
     );
     assert_eq!(read.last_opened_index, made.last_opened_index);
+    assert_eq!(read.page_count, made.page_count);
+    assert_eq!(read.needs_page_ids, made.needs_page_ids);
 }
 
 /// a listed item, as the encoder reads it, owning its metadata
@@ -1368,12 +1395,15 @@ fn library_text(view: &library::LibraryView) -> String {
         writeln!(
             out,
             "item {id} {kind} parent {parent} top {top} hash {hash} size {} modified {} \
-             starred {} pdf {} epub {} opened {last_opened} name {} tags [{}]",
+             starred {} pdf {} epub {} opened {last_opened} pages {} needs ids {} name {} \
+             tags [{}]",
             item.account_size_bytes,
             item.modified_at,
             item.starred,
             item.has_pdf,
             item.has_epub,
+            item.page_count,
+            item.needs_page_ids,
             Value::from(item.name.as_str()),
             tags.join(" ")
         )
@@ -1411,6 +1441,8 @@ fn golden_library() -> Vec<Made> {
         document_kind: None,
         template: false,
         last_opened_index: None,
+        page_count: 0,
+        needs_page_ids: false,
     };
     vec![
         base.clone(),
@@ -1446,6 +1478,8 @@ fn golden_library() -> Vec<Made> {
             document_kind: Some(DocumentKind::Pdf),
             template: false,
             last_opened_index: Some(3),
+            page_count: 12,
+            needs_page_ids: false,
         },
         Made {
             id: item_id([0x30; 16]),
@@ -1458,6 +1492,8 @@ fn golden_library() -> Vec<Made> {
                 77,
             )],
             document_kind: Some(DocumentKind::Epub),
+            page_count: 230,
+            needs_page_ids: true,
             ..base.clone()
         },
         Made {
@@ -1471,6 +1507,7 @@ fn golden_library() -> Vec<Made> {
             files: Vec::new(),
             document_kind: Some(DocumentKind::Notebook),
             last_opened_index: Some(0),
+            page_count: 1,
             ..base
         },
     ]

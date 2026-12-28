@@ -235,3 +235,33 @@ async fn a_documents_bodies_come_epub_first_whatever_the_file_order() {
     assert_eq!(bodies("paper"), [BodyKind::Pdf]);
     assert_eq!(bodies("notes"), []);
 }
+
+#[cfg(feature = "bindings")]
+#[tokio::test]
+async fn a_library_buffer_gives_each_document_s_pages() {
+    use crate::views::library as buffer;
+
+    let cloud = FakeCloud::default();
+    let book = id("book");
+    insert_bodies(
+        &cloud,
+        &book,
+        DocumentKind::Epub,
+        &[(BodyKind::Epub, b"epub")],
+    );
+    let library = library(&cloud);
+    synced(&library).await;
+    let shown = || {
+        let read = buffer::decode(&buffer::encode_tree(&library.entries())).unwrap();
+        let item = read.items.first().unwrap();
+        let document = library.document(book).unwrap();
+        assert_eq!(item.page_count, document.page_count());
+        assert_eq!(item.needs_page_ids, document.needs_page_ids());
+        (item.page_count, item.needs_page_ids)
+    };
+
+    assert!(shown().1, "the tablet has not laid it out");
+    let document = library.document(book).unwrap();
+    document.set_page_count(3).await.unwrap();
+    assert_eq!(shown(), (3, false));
+}

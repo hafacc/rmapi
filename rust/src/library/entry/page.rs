@@ -33,9 +33,9 @@ use std::sync::Arc;
 /// [`DocumentContent::pages`] says, where a page added maps to no page in
 /// `redirectionPageMap` and a page moved or deleted takes its entry with it.
 ///
-/// A PDF or EPUB the tablet never laid out lists no page ids: its pages have no
-/// [`id`](Self::id), each shows the page of its file at its [`index`](Self::index), nothing is
-/// drawn on them, and an edit of one fails with
+/// A PDF or EPUB the tablet never laid out lists no page ids: its pages, as many as its
+/// `.content` counts, have no [`id`](Self::id), each shows the page of its file at its
+/// [`index`](Self::index), nothing is drawn on them, and an edit of one fails with
 /// [`ContentEditError::NoPageList`] until [`Document::set_pages`] or
 /// [`Document::set_page_count`] gives the document ids.
 ///
@@ -430,8 +430,8 @@ impl<R> Document<R> {
     }
 }
 
-/// the pages of a PDF or EPUB that lists no page ids, one per page of its file, or none for
-/// a notebook or a document that lists ids
+/// the number of pages the `.content` of a PDF or EPUB that lists no page ids counts, or none
+/// for a notebook or a document that lists ids
 fn unlisted_pages(document: &DocumentContent) -> usize {
     if document.file_type() == DocumentKind::Notebook || !document.lists_no_page_ids() {
         0
@@ -509,7 +509,10 @@ impl<R: LibraryRef + Clone> Document<R> {
 
     /// the document's pages in order, with the edits not yet sent
     ///
-    /// A PDF or EPUB that lists no page ids has a page with no id for each page of its file.
+    /// A PDF or EPUB that lists no page ids has pages with no id, as many as its `.content`
+    /// counts: its `originalPageCount`, or its `pageCount` if it has none. That count is 0
+    /// for a file nothing has counted the pages of yet, such as a PDF the tablet never opened,
+    /// which then has no pages here.
     ///
     /// # Errors
     /// As for [`content`](Document::content).
