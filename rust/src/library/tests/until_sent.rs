@@ -4,7 +4,7 @@ use crate::fake::{FakeCloud, TestEnv, id};
 use crate::library::LibraryOptions;
 use crate::library::tests::{assert_sound, library, synced};
 use crate::library::tests::{reopen, saved_now, this_install};
-use crate::library::{Library, SyncOutcome, SyncReport};
+use crate::library::{Handles as _, Library, Place as _, SyncOutcome, SyncReport};
 use crate::platform::MemoryStore;
 use crate::platform::SavedState;
 use crate::test_support::block_on;
@@ -237,7 +237,7 @@ async fn a_short_budget_gives_up_sooner() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn no_budget_still_runs_one_pass() {
+async fn no_budget_still_runs_the_first_pass() {
     let (cloud, library, ids) = folders(1).await;
     library.rename(ids[0], "renamed").unwrap();
 
@@ -594,4 +594,101 @@ async fn an_edit_given_up_before_syncing_until_sent_went_offline_is_reported_by_
     assert_eq!(through.report().lost_edits.len(), 1);
     assert_eq!(through.report().lost_edits[0].edit.id(), ids[0]);
     assert_eq!(name(&cloud, &ids[1]), "sent");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_the_wait_between_two_passes_and_no_pass() {
+    let cloud = FakeCloud::default();
+    let library = library(&cloud);
+    synced(&library).await;
+    library.root().create_folder("queued");
+    cloud.server_errors(u64::MAX);
+    let started = tokio::time::Instant::now();
+    let stopped = library
+        .sync_until(HOUR, tokio::time::sleep(Duration::from_millis(1)), |_| {})
+        .await
+        .unwrap_err();
+    assert_matches!(stopped, crate::library::UntilSentError::TimedOut(Some(_)));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(library.unsent(), 1);
+
+    // one that ended before the call leaves it no pass
+    cloud.server_errors(0);
+    let ended = library
+        .sync_until(HOUR, std::future::ready(()), |_| {})
+        .await;
+    assert_matches!(ended, Err(crate::library::UntilSentError::TimedOut(None)));
+    assert_eq!(library.unsent(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_wait_starts_no_other_pass() {
+    let cloud = FakeCloud::default();
+    let library = library(&cloud);
+    synced(&library).await;
+    library.root().create_folder("queued");
+    cloud.server_errors(u64::MAX);
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        // a pass from here on would send the folder
+        cloud.server_errors(0);
+    };
+    let stopped = library.sync_until(HOUR, stop, |_| {}).await;
+    assert_matches!(
+        stopped,
+        Err(crate::library::UntilSentError::TimedOut(Some(_)))
+    );
+    assert_eq!(library.unsent(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_another_call_s_pass_starts_no_other_pass() {
+    let (cloud, library, ids) = folders(1).await;
+    library.rename(ids[0], "first").unwrap();
+    cloud.hold_root_answer();
+    let options = crate::library::SyncOptions::default();
+    let running = library.sync(&options);
+    let stopping = async {
+        cloud.root_write_waits().await;
+        // made after the running pass staged, so only another pass sends it
+        library.rename(ids[0], "second").unwrap();
+        let stop = std::cell::Cell::new(false);
+        let stopped = std::future::poll_fn(|_| {
+            if stop.get() {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        });
+        let answering = async {
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+            stop.set(true);
+            cloud.answer_root_write();
+        };
+        let sending = library.sync_until(HOUR, stopped, |_| {});
+        futures_util::future::join(sending, answering).await.0
+    };
+    let (ran, stopped) = futures_util::future::join(running, stopping).await;
+    ran.unwrap();
+    assert_matches!(stopped, Err(crate::library::UntilSentError::TimedOut(None)));
+    assert_eq!(name(&cloud, &ids[0]), "first");
+    assert_eq!(library.unsent(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timeout_during_the_wait_starts_no_other_pass() {
+    let (cloud, library, ids) = folders(1).await;
+    library.rename(ids[0], "renamed").unwrap();
+    cloud.server_errors(u64::MAX);
+    let sending = library.sync_until_sent(Duration::from_millis(1));
+    let recovering = async {
+        tokio::time::sleep(Duration::from_micros(500)).await;
+        // a pass from here on would send the rename
+        cloud.server_errors(0);
+    };
+    let (sent, ()) = futures_util::future::join(sending, recovering).await;
+    assert_matches!(sent, Err(crate::library::UntilSentError::TimedOut(Some(_))));
+    assert_eq!(library.unsent(), 1);
 }

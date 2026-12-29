@@ -1083,7 +1083,8 @@ where
 pub enum UntilSentError<T> {
     /// a sync failed in a way an immediate retry would not get past, such as being offline
     Sync(SyncError<T>),
-    /// the retries ran past the timeout, with the last failure if there was one
+    /// the timeout passed, or what was given to stop the call ended, with edits left to send;
+    /// with the last pass's failure if it failed
     TimedOut(Option<Error<T>>),
     /// edits made before the call are of these items, which the account holds in a form the
     /// library cannot read, so a sync does not send them

@@ -112,6 +112,9 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 - **Breaking:** with `bindings`, a library buffer of `views::library` gives each document's
   page count and whether it needs page ids, as `ItemView::page_count` and `needs_page_ids`.
   Match an `ItemView` with `..`; one can no longer be built outside the crate.
+- `Library::sync_until` syncs until every edit is sent, as `sync_until_sent` does, and starts
+  no other pass once a future you give ends, as when the app signs out. A pass that is running
+  then goes on to its end.
 
 ### Fixed
 
@@ -151,6 +154,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   a list another device wrote leaves out, is kept as a conflict with
   `ConflictReason::PageDeleted` and reported. It was sent to a page no device shows, and
   nothing said so.
+- `Library::sync_until_sent` starts no pass once its timeout has passed, but for the first one.
+  A timeout that ended the wait between two passes let one more run.
 - A PDF or EPUB still downloading through a client when the library loaded into it signs out is
   dropped, and no longer stored after the sign-out emptied the store. A `FileStore` waits, before
   it empties itself, for any write still on its way to the disk after its caller was dropped.

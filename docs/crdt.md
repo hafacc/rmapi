@@ -644,7 +644,7 @@ it, even if the account's does not yet.
   rule, writes, and swaps the root with compare-and-swap. If the swap loses, it starts
   over from the fetch.
 - `Library::sync_until_sent` runs passes of `sync` until every edit made before the call
-  is in the account (§6.2).
+  is in the account (§6.2), and none if they all are already.
 
 Each edit is written in the encoding of its level: a stroke as a 0x05 block, a page delete
 as a `deleted` register, a rename as a queued `.metadata` edit.
@@ -718,7 +718,9 @@ unfinished one. Bodies stay with the platform's `Store`.
 
 A person who asks for a sync expects what they had done by then to reach the account, not a
 pass that may have lost its race. `sync_until_sent` is that promise, and `sync` stays the
-single pass it is built from.
+single pass it is built from. It promises nothing about what other devices changed: with every
+edit already in the account it returns without contacting it, so reading the account takes a
+`sync`.
 
 - **A position.** Every local edit (a queued library edit, a document made here, a document
   file edit) takes the next number of a counter the replica keeps while it runs. A call
@@ -754,9 +756,9 @@ single pass it is built from.
   bindings default to an hour. The budget is timed by the platform's `sleep`, a timer that
   races the passes from the call, so a change of the wall clock neither shortens nor
   stretches it; a wait is cut short where it ends, and a pass under way is never cut off, so
-  the first pass always runs and one that lands just past the end still counts. A pass that
-  fails or loses its race once the budget is spent stops the call with a timed-out error
-  carrying that failure, everything still queued.
+  the first pass of a call with edits to send always runs and one that lands just past the end
+  still counts. A pass that fails or loses its race once the budget is spent stops the call
+  with a timed-out error carrying that failure, everything still queued.
 
 ## 7. What can go wrong
 
