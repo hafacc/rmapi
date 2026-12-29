@@ -211,6 +211,21 @@ page.edit()?.drawing_layer()?.add_stroke(At::End, &stroke)?;
 api.push_all((&mut content, &mut page), OnConflict::Merge).await?;
 ```
 
+`ClientContent::copy_pages` copies pages from one document into another, each with a new id
+and its source's ink, layer names, tags and template.
+Push the copies it returns with the `.content`, in one root write; the `.content` alone is
+refused, as the copies would show blank.
+A page that shows a page of a PDF or EPUB is not copied, as on the tablet.
+In a library, `Document::copy_pages` does the same offline, and the next sync sends the
+copies.
+
+```rust
+let source = api.content(from).await?;
+let mut target = api.content(to).await?;
+let mut copies = target.copy_pages(&source, [page_id], PagePosition::End).await?;
+api.push_all((&mut target, &mut copies), OnConflict::Merge).await?;
+```
+
 `create_template` makes a template from a definition.
 With the `template` feature, `Template::layout` works a template out for a screen and a
 page of given sizes into the lines, shapes and text to draw (the template's sizes are the

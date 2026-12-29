@@ -798,6 +798,48 @@ impl<T> From<crate::files::ContentEditError> for PageCountError<T> {
     }
 }
 
+/// why [`ClientContent::copy_pages`](crate::ClientFile::copy_pages) or
+/// [`copy_pages_after`](crate::ClientFile::copy_pages_after) failed
+#[cfg(feature = "client")]
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CopyPagesError<T> {
+    /// the source's file list, or a page's `.rm` file or layer names, could not be read
+    Account(Error<T>),
+    /// the pages could not be copied
+    Refused(crate::files::CopyRefused),
+}
+
+#[cfg(feature = "client")]
+account_error!(read CopyPagesError);
+
+#[cfg(feature = "client")]
+impl<T: Display> Display for CopyPagesError<T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Account(error) => Display::fmt(error, formatter),
+            Self::Refused(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+impl<T: StdError + 'static> StdError for CopyPagesError<T> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Account(error) => error.source(),
+            Self::Refused(error) => Some(error),
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+impl<T> From<crate::files::CopyRefused> for CopyPagesError<T> {
+    fn from(error: crate::files::CopyRefused) -> Self {
+        Self::Refused(error)
+    }
+}
+
 /// why a push of files read through a client failed, for a reference of kind `K`
 #[cfg(feature = "client")]
 #[derive(Debug)]
@@ -817,6 +859,14 @@ pub enum PushError<T, K: Kind = kind::Any> {
         /// the document
         id: ItemId,
         /// the page
+        page: PageId,
+    },
+    /// a `.content` lists a page copied into it whose `.rm` file is not in the same push, so
+    /// the copy would show blank
+    CopyNotPushed {
+        /// the document
+        id: ItemId,
+        /// the copy
         page: PageId,
     },
     /// the edits could not be merged onto the account's newer copy
@@ -843,6 +893,7 @@ impl<T, K: Kind> PushError<T, K> {
                 current: ItemRef::assume_of(current.untyped()),
             },
             Self::PageNotFound { id, page } => PushError::PageNotFound { id, page },
+            Self::CopyNotPushed { id, page } => PushError::CopyNotPushed { id, page },
             Self::Merge(error) => PushError::Merge(error),
             Self::TwoNames { id } => PushError::TwoNames { id },
         }
@@ -857,6 +908,10 @@ impl<T: Display, K: Kind> Display for PushError<T, K> {
             Self::NotFound(id) => write_not_found(formatter, *id),
             Self::HashChanged { current } => write_hash_changed(formatter, current.untyped()),
             Self::PageNotFound { id, page } => write_no_pages(formatter, *id, &[*page]),
+            Self::CopyNotPushed { id, page } => write!(
+                formatter,
+                "document {id} lists the copy {page}, whose .rm file is not in the push"
+            ),
             Self::Merge(error) => Display::fmt(error, formatter),
             Self::TwoNames { id } => write!(
                 formatter,
@@ -874,6 +929,7 @@ impl<T: StdError + 'static, K: Debug + Kind> StdError for PushError<T, K> {
             Self::NotFound(_)
             | Self::HashChanged { .. }
             | Self::PageNotFound { .. }
+            | Self::CopyNotPushed { .. }
             | Self::TwoNames { .. } => None,
             Self::Merge(error) => error.source(),
         }

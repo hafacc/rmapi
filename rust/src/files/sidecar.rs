@@ -224,6 +224,18 @@ impl PageMetadata {
         let written = self.fields().clone();
         self.file.moved_on(written, written_at, hash);
     }
+
+    /// this file's fields as the metadata of a new page, its layers set as an edit
+    #[cfg(feature = "client")]
+    pub(crate) fn copied(&self) -> Self {
+        let fields = PageMetadataFields {
+            layers: Vec::new(),
+            extra: self.fields().extra.clone(),
+        };
+        let mut file = Recorded::new(fields, 0, None);
+        file.record(PageMetadataChange::Layers(self.layers().to_vec()));
+        Self { file }
+    }
 }
 
 /// a rectangle on the source page, from its top left, in device pixels of the page fitted to

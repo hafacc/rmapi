@@ -978,6 +978,32 @@ impl DocumentContent {
         self.page_edit(edit::PagesEdit::Delete(page))
     }
 
+    /// add `copies`, the first at `at` and each other right after the one before it, with
+    /// their sources' fields and tags, as [`edit::copy_document_pages`] adds them
+    #[cfg(feature = "client")]
+    pub(crate) fn copy_pages(
+        &mut self,
+        copies: &[edit::PageCopy],
+        at: edit::PageSlot,
+    ) -> Result<(), DocumentEditError> {
+        self.edit_pages(
+            |_| edit::LegacyOp::Copy {
+                copies: copies.to_vec(),
+                at,
+            },
+            |file, _| {
+                edit::copy_document_pages(file, edit::UNSIGNED_AUTHOR, copies, at)
+                    .map(|stamped| ((), stamped))
+            },
+        )?;
+        if copies.iter().any(|copy| !copy.tags.is_empty()) {
+            let mut tags = self.fields().page_tags.clone();
+            edit::copy_page_tags(&mut tags, copies, crate::now_millis());
+            self.file.record(DocumentChange::PageTags(tags));
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "client")]
     fn page_edit(&mut self, pages: edit::PagesEdit) -> Result<&mut Self, DocumentEditError> {
         self.edit_pages(

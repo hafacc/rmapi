@@ -300,7 +300,7 @@ pub use client::{
     Batch, BatchFile, BatchFiles, Client, ClientContent, ClientFile, ClientFiles, ClientHighlights,
     ClientMetadata, ClientPage, ClientPageData, ClientPageMetadata, ClientRef, ClientTemplate,
     DocumentOptions, HeldFile, ItemRefs, ListedItem, ListedItemWithContent, Listing, ManyResult,
-    OnConflict,
+    OnConflict, PageCopies,
 };
 pub use entities::{
     BodyKind, Destination, DocumentBody, DocumentKind, DocumentRef, FileHash, FolderRef, ItemFile,
@@ -315,10 +315,10 @@ pub use error::PostcardError;
 pub use error::ZipError;
 #[cfg(feature = "client")]
 pub use error::{
-    AddError, AdoptError, AllPagesError, BodyError, CreateDocumentError, CreateError,
-    FileMergeError, ItemError, KindError, MoveError, MoveManyError, OpenPageError, PageCountError,
-    PageError, PullAllError, PullError, PurgeItemsError, PushAllError, PushError, PutPageError,
-    RestoreError,
+    AddError, AdoptError, AllPagesError, BodyError, CopyPagesError, CreateDocumentError,
+    CreateError, FileMergeError, ItemError, KindError, MoveError, MoveManyError, OpenPageError,
+    PageCountError, PageError, PullAllError, PullError, PurgeItemsError, PushAllError, PushError,
+    PutPageError, RestoreError,
 };
 pub use error::{Cause, Error, JsonError, ValidationError, ValidationErrorKind};
 #[cfg(feature = "native")]

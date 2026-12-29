@@ -2,18 +2,22 @@
 
 use crate::crdt::joining_slot;
 use crate::entities::DocumentKind;
-use crate::entities::PageId;
+use crate::entities::{ItemId, PageId};
 #[cfg(feature = "library")]
 use crate::files::Content;
-use crate::files::merge::{idx_between, visit_map_stamps};
+use crate::files::merge::{idx_run, visit_map_stamps};
 use crate::files::order::{author_table, list_order};
 use crate::files::{
     AuthorEntry, AuthorUuid, CrdtStamp, DocumentFields, LegacyPages, Nullable, Number, PageEntry,
     PageList, Timestamped,
 };
+#[cfg(feature = "client")]
+use crate::files::{PageTag, add_page_tag};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "client")]
+use std::collections::{HashMap, HashSet};
 use std::error::Error as StdError;
 use std::fmt::{self, Display, Formatter};
 
@@ -97,6 +101,224 @@ impl Display for PageNotFound {
 }
 
 impl StdError for PageNotFound {}
+
+/// why pages could not be copied into a document
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CopyRefused {
+    /// the source document lists no such page, or lists it as deleted
+    PageNotFound {
+        /// the source document
+        id: ItemId,
+        /// the page
+        page: PageId,
+    },
+    /// the page shows a page of the source document's PDF or EPUB, which the tablet does not
+    /// copy either
+    FileBacked {
+        /// the source document
+        id: ItemId,
+        /// the page, or `None` for one of a document that lists no page ids
+        page: Option<PageId>,
+        /// the page's index in the source document, from 0
+        index: u32,
+    },
+    /// the target document refused the copies: its page list cannot be edited, or it does not
+    /// list the page they go after
+    Target {
+        /// the target document
+        id: ItemId,
+        /// why it refused them
+        error: DocumentEditError,
+    },
+}
+
+impl Display for CopyRefused {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PageNotFound { id, page } => {
+                write!(formatter, "document {id} lists no page {page} to copy")
+            }
+            Self::FileBacked {
+                id,
+                page: Some(page),
+                ..
+            } => write!(
+                formatter,
+                "page {page} shows a page of the PDF or EPUB of document {id}, which cannot be copied"
+            ),
+            Self::FileBacked {
+                id,
+                page: None,
+                index,
+            } => write!(
+                formatter,
+                "the page at index {index} shows a page of the PDF or EPUB of document {id}, which cannot be copied"
+            ),
+            Self::Target { id, .. } => write!(formatter, "document {id} refused the copies"),
+        }
+    }
+}
+
+impl StdError for CopyRefused {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Target { error, .. } => Some(error),
+            Self::PageNotFound { .. } | Self::FileBacked { .. } => None,
+        }
+    }
+}
+
+/// a page to copy into a document, with what it takes from its source
+#[cfg(feature = "client")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PageCopy {
+    /// the new page's id
+    pub(crate) page: PageId,
+    /// the source page's `cPages` entry, if its document has `cPages`
+    pub(crate) entry: Option<PageEntry>,
+    /// the names of the source page's tags
+    pub(crate) tags: Vec<String>,
+}
+
+/// a document to copy pages from, with the place of each page it lists
+#[cfg(feature = "client")]
+pub(crate) struct CopySource<'source> {
+    id: ItemId,
+    document: &'source DocumentFields,
+    /// the place of each listed page in the page order
+    places: HashMap<PageId, usize>,
+    /// the `cPages` entry of each page
+    entries: HashMap<PageId, &'source PageEntry>,
+    /// the names of each page's tags
+    tags: HashMap<PageId, Vec<&'source str>>,
+    /// the `redirectionPageMap`, if it matches the `pages` list
+    redirects: Option<&'source [i64]>,
+}
+
+#[cfg(feature = "client")]
+impl<'source> CopySource<'source> {
+    /// the document `id`, whose `.content` is `document`
+    pub(crate) fn new(id: ItemId, document: &'source DocumentFields) -> Self {
+        let mut places = HashMap::new();
+        for (place, page) in document.page_order().enumerate() {
+            places.entry(page).or_insert(place);
+        }
+        let mut entries = HashMap::new();
+        for entry in document.page_list.iter().flat_map(|list| &list.pages) {
+            entries.entry(entry.id).or_insert(entry);
+        }
+        let mut tags: HashMap<PageId, Vec<&str>> = HashMap::new();
+        for tag in document.page_tags.iter().flatten() {
+            tags.entry(tag.page_id).or_default().push(&tag.name);
+        }
+        Self {
+            id,
+            document,
+            places,
+            entries,
+            tags,
+            // a map that does not match the list says nothing of its pages, as in
+            // edit_legacy_pages
+            redirects: document
+                .redirection_page_map
+                .as_deref()
+                .filter(|map| map.len() == legacy_ids(document).len()),
+        }
+    }
+
+    /// the copy of the page `page` as the new page `new`
+    ///
+    /// # Errors
+    /// [`CopyRefused::PageNotFound`] if the document does not list `page`, and
+    /// [`CopyRefused::FileBacked`] if the page shows a page of its PDF or EPUB.
+    pub(crate) fn copy(&self, page: PageId, new: PageId) -> Result<PageCopy, CopyRefused> {
+        let id = self.id;
+        let place = *self
+            .places
+            .get(&page)
+            .ok_or(CopyRefused::PageNotFound { id, page })?;
+        let entry = self.entries.get(&page).copied();
+        if self.shows_file_page(entry, place) {
+            Err(CopyRefused::FileBacked {
+                id,
+                page: Some(page),
+                index: u32::try_from(place).unwrap_or(u32::MAX),
+            })
+        } else {
+            let tags = self.tags.get(&page).into_iter().flatten();
+            Ok(PageCopy {
+                page: new,
+                entry: entry.cloned(),
+                tags: tags.map(|name| (*name).to_owned()).collect(),
+            })
+        }
+    }
+
+    /// whether the page at `place`, listed as `entry` in `cPages`, shows a page of the
+    /// document's PDF or EPUB
+    // a redirect that is not a whole number is taken as one to a page of the file
+    fn shows_file_page(&self, entry: Option<&PageEntry>, place: usize) -> bool {
+        if self.document.page_list.is_some() {
+            entry
+                .and_then(|entry| entry.redir.as_ref())
+                .is_some_and(|redir| redir.value.as_i64().is_none_or(|shown| shown >= 0))
+        } else {
+            match self.redirects {
+                Some(map) => map.get(place).is_some_and(|shown| *shown >= 0),
+                None => self.document.file_type != DocumentKind::Notebook,
+            }
+        }
+    }
+}
+
+/// add `copies` to a document's pages as the install `uuid`, the first at `at` and each other
+/// right after the one before it, and return whether it stamped a write in `cPages`
+///
+/// In `cPages` each copy takes its source's template, scroll, last change and the keys this
+/// crate does not name, restamped as written now, and a copy of a page with no template is
+/// `Blank`, as a new page is. In a `pages` list, which holds none of these, a copy shows no
+/// page of the file. A refused copy leaves the document as it was.
+#[cfg(feature = "client")]
+pub(crate) fn copy_document_pages(
+    document: &mut DocumentFields,
+    uuid: &str,
+    copies: &[PageCopy],
+    at: PageSlot,
+) -> Result<bool, DocumentEditError> {
+    let before = document.clone();
+    let added = if edits_legacy(document) {
+        copy_edits(copies, at)
+            .try_for_each(|edit| edit_legacy_pages(document, edit))
+            .map(|()| false)
+    } else {
+        with_pages_editor(document, uuid, |editor| editor.copy(copies, at))
+    };
+    if added.is_err() {
+        *document = before;
+    }
+    added
+}
+
+/// the page adds that place `copies` as [`copy_document_pages`] does
+#[cfg(feature = "client")]
+pub(crate) fn copy_edits(copies: &[PageCopy], at: PageSlot) -> impl Iterator<Item = PagesEdit> {
+    let after = copies.iter().map(|copy| PageSlot::After(copy.page));
+    copies
+        .iter()
+        .zip(std::iter::once(at).chain(after))
+        .map(|(copy, slot)| PagesEdit::Add(copy.page, slot))
+}
+
+/// give each copy of `copies` the tags of its source, added at `millis`
+#[cfg(feature = "client")]
+pub(crate) fn copy_page_tags(tags: &mut Option<Vec<PageTag>>, copies: &[PageCopy], millis: u64) {
+    for copy in copies {
+        for name in &copy.tags {
+            add_page_tag(tags, copy.page, name, millis);
+        }
+    }
+}
 
 /// why a `.content` edit could not be made
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,9 +545,9 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
         }
     }
 
-    /// a fresh `idx` for a page at `at`, leaving `moving` out of the neighbors, and fresh `idx`
-    /// values after it for the pages that share the `idx` of the page it goes after and follow
-    /// that page, refused unless the counters cover a stamp for each
+    /// fresh `idx` values for `count` pages in order at `at`, leaving `moving` out of the
+    /// neighbors, and more after them for the pages that share the `idx` of the page they go
+    /// after and follow it, refused unless the counters cover a stamp for each
     // the tablet orders pages by `idx` first, so the neighbors in the sorted list are the
     // pages with the nearest `idx` values; a page that shares the anchor's `idx` and sorts after
     // it would otherwise stay between the anchor and the new page
@@ -333,7 +555,8 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
         &self,
         at: PageSlot,
         moving: Option<PageId>,
-    ) -> Result<(String, Vec<(PageId, String)>), DocumentEditError> {
+        count: usize,
+    ) -> Result<FreshIdx, DocumentEditError> {
         let pages = &self.page_list.pages;
         let (live, _) = pages.split_at(pages.partition_point(|page| page.deleted.is_none()));
         let others = || {
@@ -357,11 +580,14 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
                 (Some(left), after.next().map(|(_, idx)| idx), tied)
             }
         };
-        Ok(fresh_idx(self.next_counter, left, right, tied)?)
+        Ok(fresh_idx(self.next_counter, (left, right), count, tied)?)
     }
 
     /// give each page its fresh `idx`
-    fn shift(&mut self, shifted: Vec<(PageId, String)>) -> Result<(), DocumentEditError> {
+    fn shift(
+        &mut self,
+        shifted: impl IntoIterator<Item = (PageId, String)>,
+    ) -> Result<(), DocumentEditError> {
         for (page, value) in shifted {
             let timestamp = self.stamp()?;
             let mut entry = self.take(page)?;
@@ -399,8 +625,10 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
 
     /// add `page`, which the list does not hold, at `at`
     fn add(&mut self, page: PageId, at: PageSlot) -> Result<(), DocumentEditError> {
-        let (value, shifted) = self.idx_at(at, None)?;
-        self.add_with_idx(page, value)?;
+        let FreshIdx { new, shifted } = self.idx_at(at, None, 1)?;
+        for value in new {
+            self.add_with_idx(page, value)?;
+        }
         self.shift(shifted)
     }
 
@@ -418,8 +646,9 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
             PagePosition::Start => (None, neighbor),
             PagePosition::End => (neighbor, None),
         };
-        let (value, _) = fresh_idx(self.next_counter, left, right, Vec::new())?;
-        self.add_with_idx(page, value)
+        let FreshIdx { new, .. } = fresh_idx(self.next_counter, (left, right), 1, Vec::new())?;
+        new.into_iter()
+            .try_for_each(|value| self.add_with_idx(page, value))
     }
 
     /// add `page` with the `idx` `value`
@@ -427,6 +656,43 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
         let timestamp = self.stamp()?;
         let mut entry = PageEntry::new(page, Timestamped::new(timestamp, value));
         entry.template = Some(Timestamped::new(timestamp, NEW_PAGE_TEMPLATE.to_owned()));
+        self.place(entry);
+        Ok(())
+    }
+
+    /// add `copies`, whose pages the list does not hold, in order at `at`
+    #[cfg(feature = "client")]
+    fn copy(&mut self, copies: &[PageCopy], at: PageSlot) -> Result<(), DocumentEditError> {
+        if copies.is_empty() {
+            return Ok(());
+        }
+        let FreshIdx { new, shifted } = self.idx_at(at, None, copies.len())?;
+        for (copy, value) in copies.iter().zip(new) {
+            self.copy_with_idx(copy, value)?;
+        }
+        self.shift(shifted)
+    }
+
+    /// add `copy` with the `idx` `value` and its source's fields
+    #[cfg(feature = "client")]
+    fn copy_with_idx(&mut self, copy: &PageCopy, value: String) -> Result<(), ContentEditError> {
+        let timestamp = self.stamp()?;
+        let mut entry = PageEntry::new(copy.page, Timestamped::new(timestamp, value));
+        if let Some(source) = &copy.entry {
+            entry.template = restamp(source.template.as_ref(), timestamp);
+            entry.scroll_time = restamp(source.scroll_time.as_ref(), timestamp);
+            entry.vertical_scroll = restamp(source.vertical_scroll.as_ref(), timestamp);
+            entry.modified.clone_from(&source.modified);
+            let mut extra = Value::Object(source.extra.clone());
+            let written = timestamp.to_string();
+            visit_stamps(&mut extra, &mut |_, _| Some(written.clone()));
+            if let Value::Object(extra) = extra {
+                entry.extra = extra;
+            }
+        }
+        if entry.template.is_none() {
+            entry.template = Some(Timestamped::new(timestamp, NEW_PAGE_TEMPLATE.to_owned()));
+        }
         self.place(entry);
         Ok(())
     }
@@ -449,40 +715,55 @@ impl<'content, 'uuid> PagesEditor<'content, 'uuid> {
         if at == PageSlot::After(page) {
             return Ok(());
         }
-        let (value, shifted) = self.idx_at(at, Some(page))?;
-        let timestamp = self.stamp()?;
-        let mut entry = self.take(page)?;
-        entry.idx = Timestamped::new(timestamp, value);
-        self.place(entry);
-        self.shift(shifted)
+        let FreshIdx { new, shifted } = self.idx_at(at, Some(page), 1)?;
+        let moved = new.into_iter().map(|value| (page, value));
+        self.shift(moved.chain(shifted))
     }
 }
 
-/// a fresh `idx` between `left` and `right`, and fresh `idx` values after it for the `tied`
-/// pages, refused unless the counters after `next_counter` cover a stamp for each
+/// a copy of `register` written at `timestamp`
+#[cfg(feature = "client")]
+fn restamp<T: Clone>(
+    register: Option<&Timestamped<T>>,
+    timestamp: CrdtStamp,
+) -> Option<Timestamped<T>> {
+    register.cloned().map(|mut register| {
+        register.timestamp = timestamp;
+        register
+    })
+}
+
+/// new `idx` values for an edit of a page list
+struct FreshIdx {
+    /// those of the pages the edit places, in order
+    new: Vec<String>,
+    /// those of the pages that must follow them
+    shifted: Vec<(PageId, String)>,
+}
+
+/// `count` fresh `idx` values between two neighbors, and more after them for the `tied` pages,
+/// refused unless the counters after `next_counter` cover a stamp for each
 fn fresh_idx(
     next_counter: Option<u64>,
-    left: Option<&str>,
-    right: Option<&str>,
+    (left, right): (Option<&str>, Option<&str>),
+    count: usize,
     tied: Vec<PageId>,
-) -> Result<(String, Vec<(PageId, String)>), ContentEditError> {
-    let value = idx_between(left, right).ok_or(ContentEditError::NoRoom)?;
-    let mut previous = value.clone();
-    let mut shifted = Vec::with_capacity(tied.len());
-    for page in tied {
-        let fresh = idx_between(Some(&previous), right).ok_or(ContentEditError::NoRoom)?;
-        previous.clone_from(&fresh);
-        shifted.push((page, fresh));
-    }
+) -> Result<FreshIdx, ContentEditError> {
+    let total = count.saturating_add(tied.len());
+    let mut new = idx_run(left, right, total).ok_or(ContentEditError::NoRoom)?;
+    let after = new.split_off(count.min(new.len()));
     // checked before the first write, so a refused call leaves the page list as it was
-    let stamps = u64::try_from(shifted.len()).unwrap_or(u64::MAX);
+    let stamps = u64::try_from(total.saturating_sub(1)).unwrap_or(u64::MAX);
     if next_counter
         .and_then(|next| next.checked_add(stamps))
         .is_none()
     {
         Err(ContentEditError::CountersUsedUp)
     } else {
-        Ok((value, shifted))
+        Ok(FreshIdx {
+            new,
+            shifted: tied.into_iter().zip(after).collect(),
+        })
     }
 }
 
@@ -525,6 +806,15 @@ pub(crate) fn lists_page(document: &DocumentFields, page: PageId) -> bool {
         .as_ref()
         .is_some_and(|list| list.pages.iter().any(|listed| listed.id == page))
         || legacy_ids(document).contains(&page)
+}
+
+/// every page id a document lists, deleted or not
+#[cfg(feature = "client")]
+pub(crate) fn listed_ids(document: &DocumentFields) -> HashSet<PageId> {
+    let list = document.page_list.iter().flat_map(|list| &list.pages);
+    list.map(|listed| listed.id)
+        .chain(legacy_ids(document).iter().copied())
+        .collect()
 }
 
 /// the ids of a document's `pages` list
@@ -708,6 +998,15 @@ pub(crate) enum LegacyOp {
     Set(Vec<PageId>),
     /// an EPUB's ids set to a count, with the new ids it may take
     Count { count: u32, minted: Vec<PageId> },
+    /// pages copied together, all or none, the first at `at` and each other right after the
+    /// one before it
+    #[cfg(feature = "client")]
+    Copy {
+        /// the copies, with what each takes from its source
+        copies: Vec<PageCopy>,
+        /// where the first goes
+        at: PageSlot,
+    },
 }
 
 impl LegacyOp {
@@ -717,6 +1016,15 @@ impl LegacyOp {
             Self::Edit(edit) => edit_legacy_pages(document, *edit),
             Self::Set(pages) => Ok(set_pages(document, pages)?),
             Self::Count { count, minted } => Ok(set_page_count(document, *count, minted)?),
+            #[cfg(feature = "client")]
+            Self::Copy { copies, at } => {
+                let mut edited = document.clone();
+                for edit in copy_edits(copies, *at) {
+                    edit_legacy_pages(&mut edited, edit)?;
+                }
+                *document = edited;
+                Ok(())
+            }
         }
     }
 }
@@ -744,9 +1052,25 @@ pub(crate) fn rebase_legacy<'op>(
         LegacyPages::of(theirs).write_to(merged);
         for op in ops {
             // a set of the ids has no `cPages` form, and an edit the newer copy no longer
-            // takes is left out as on `pages`
-            if let LegacyOp::Edit(edit) = op {
-                let _ = edit_document_pages(merged, uuid, *edit);
+            // takes is left out as on `pages`; a page an edit that already landed added is
+            // listed there already
+            match op {
+                LegacyOp::Edit(PagesEdit::Add(page, _)) if lists_page(merged, *page) => {}
+                LegacyOp::Edit(edit) => {
+                    let _ = edit_document_pages(merged, uuid, *edit);
+                }
+                #[cfg(feature = "client")]
+                LegacyOp::Copy { copies, at } => {
+                    let listed = listed_ids(merged);
+                    let unlisted: Vec<PageCopy> = copies
+                        .iter()
+                        .filter(|copy| !listed.contains(&copy.page))
+                        .cloned()
+                        .collect();
+                    // a copy takes its source's template and settings in `cPages` too
+                    let _ = copy_document_pages(merged, uuid, &unlisted, *at);
+                }
+                LegacyOp::Set(_) | LegacyOp::Count { .. } => {}
             }
         }
         true

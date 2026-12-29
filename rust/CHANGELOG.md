@@ -32,6 +32,30 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ### Added
 
+- Pages can be copied from one document into another, or within one, at either end or right
+  after a page. Each copy gets a new id and takes its source's `.rm` file, tags and, where
+  both documents have `cPages`, its settings there, among them its template; the source is
+  left as it is, so a cut is a copy and then a delete. A copy that fails or is dropped changes
+  nothing.
+  - Through a client, `ClientContent::copy_pages` and `copy_pages_after` edit the target's
+    `.content` and return the copies as `PageCopies`, which `Client::push_all` and `Batch::add`
+    take whole beside the `.content`, so the list, the ink and the layer names
+    (`<page>-metadata.json`) land in one root write: `api.push_all((&mut target, &mut copies),
+    OnConflict::Merge)`. Its public fields hold the files one by one, to draw on a copy before
+    the push. A `.content` pushed without the `.rm` file of a copy it lists is refused with
+    `PushError::CopyNotPushed`, as that copy would show blank. A client copies version 3 and 5
+    pages too.
+  - In a library, `Document::copy_pages` and `DocumentPage::copy_pages_after` show the copies
+    at once, and the next sync sends their `.rm` files with the `.content` that lists them in
+    one root write. The pages may come from several documents, and from another library. A
+    library copies only version 6 pages and refuses a version 3 or 5 page with
+    `library::CopyPagesError::NotVersion6`. A copy the account does not get to list, as when
+    another device deleted the page it follows from a `pages` list, is not sent and its `.rm`
+    file is kept as a conflict.
+  - A page that shows a page of its document's PDF or EPUB is refused with
+    `CopyRefused::FileBacked`, as the tablet refuses to copy it too, and a target whose page
+    list does not take the copies with `CopyRefused::Target`, before a page is fetched. Each
+    error names the document as well as the page.
 - `Platform::machine_id` gives the SHA-256 of an id that stays with the machine and its user,
   `None` by default. `NativePlatform` gives the hardware uuid on macOS,
   `/var/lib/dbus/machine-id` or else `/etc/machine-id` on Linux and `MachineGuid` on Windows,
