@@ -53,6 +53,7 @@ mod stamp;
 #[cfg(test)]
 mod stress;
 mod tree;
+mod units;
 
 // rustdoc lists the methods of `Library` in the order of these modules
 mod loading;

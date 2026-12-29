@@ -173,9 +173,15 @@ impl<P: Platform> Library<P> {
             } = fetched;
 
             let mut mutations = mutations_for(&staged.base, &staged.snapshot);
-            let files = self
-                .settle_files(&staged.files, &snapshot, &staged.snapshot, &mutations)
-                .await?;
+            let files = self.settle_files(&staged, &snapshot, &mutations).await?;
+            let unmade = files.unmade(&mutations);
+            if !unmade.is_empty() {
+                let given_up = self.transition(|ledger| ledger.abandon_templates(unmade));
+                report.lost_edits.extend(given_up.lost);
+                report.conflicts.extend(given_up.conflicts);
+                // staged with templates that are no longer made
+                continue;
+            }
             mutations.extend(files.mutations.iter().cloned());
             if self.gave_up_restores(&mutations, report).await? {
                 // staged with items that are no longer put back
@@ -204,7 +210,6 @@ impl<P: Platform> Library<P> {
                     rewritten: None,
                 };
                 self.land(&staged, &files, landed);
-                self.settled.fetch_max(staged.settles(), Ordering::AcqRel);
                 report.add_files(files);
                 return Ok(Landed::UpToDate);
             }
@@ -233,7 +238,6 @@ impl<P: Platform> Library<P> {
                         rewritten: Some(outcome.rewritten()),
                     };
                     self.land(&staged, &files, landed);
-                    self.settled.fetch_max(staged.settles(), Ordering::AcqRel);
                     report.add_files(files);
                     report.not_found = outcome.not_found;
                     report.replaced_root = backup;
@@ -315,7 +319,7 @@ impl<P: Platform> Library<P> {
     /// record that a pass landed
     fn land(&self, staged: &Staged, files: &Settled, landing: Landing) {
         let now = crate::now_millis();
-        self.transition_state(|state| {
+        let settled = self.transition_state(|state| {
             if let Some(rewritten) = landing.rewritten {
                 state.ledger.rewritten = rewritten;
             }
@@ -326,8 +330,9 @@ impl<P: Platform> Library<P> {
                 now,
                 landing.backup,
                 &files.outcomes,
-            );
+            )
         });
+        self.settled.fetch_max(settled, Ordering::AcqRel);
     }
 
     /// [`fold_in`](Self::fold_in) `fetched`, confirming its root if that is asked for, or
@@ -359,9 +364,12 @@ impl<P: Platform> Library<P> {
             Some((tidied, ledger.stage()))
         })?;
         report.discovered = fetched.discovered;
-        report.skipped.clone_from(&fetched.skipped);
         report.lost_edits.extend(tidied.lost);
         report.conflicts.extend(tidied.conflicts);
+        // a template that lacks only its definition reads again once this sends it
+        let mended = |id: &ItemId| fetched.undefined.contains(id) && staged.sends_definition(*id);
+        let skipped = fetched.skipped.iter().copied();
+        report.skipped = skipped.filter(|id| !mended(id)).collect();
         Some(staged.withholding(&report.skipped))
     }
 
@@ -404,6 +412,7 @@ impl<P: Platform> Library<P> {
         let mut loaded: usize = 0;
 
         let mut skipped = Vec::new();
+        let mut undefined = Vec::new();
         let mut waiting = reading.into_iter();
         let mut reads = FuturesUnordered::new();
         let mut arrived: Vec<(ItemId, Arc<Item>)> = Vec::new();
@@ -437,7 +446,13 @@ impl<P: Platform> Library<P> {
                 Read::Ignored(id) => snapshot.remove(&id),
                 Read::Unreadable(id, listed) => {
                     skipped.push(id);
+                    let lists_no_definition =
+                        |item: &Item| item.template && item.template_file().is_none();
+                    let lacking = listed.as_ref().is_some_and(lists_no_definition);
                     if let Some(shown) = shown_unreadable(known.get(id), listed) {
+                        if lacking && lists_no_definition(&shown) {
+                            undefined.push(id);
+                        }
                         let shown = Arc::new(shown);
                         snapshot.insert_shared(id, Arc::clone(&shown));
                         arrived.push((id, shown));
@@ -459,6 +474,7 @@ impl<P: Platform> Library<P> {
             root,
             snapshot,
             skipped,
+            undefined,
             discovered,
         })
     }
@@ -838,6 +854,8 @@ struct Fetched {
     snapshot: Tree,
     /// the items that could not be read
     skipped: Vec<ItemId>,
+    /// the skipped templates that read but for the `.template` they do not list
+    undefined: Vec<ItemId>,
     /// the number of items at a state this device had not seen
     discovered: usize,
 }

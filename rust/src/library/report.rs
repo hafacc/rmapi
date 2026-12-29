@@ -136,7 +136,7 @@ impl SyncReport {
                     reason,
                     hash: outcome.anchor,
                 }),
-                FileResult::Landed => None,
+                FileResult::Landed | FileResult::Dropped => None,
             },
         ));
     }
@@ -326,7 +326,8 @@ pub enum LostReason {
     /// the edit was a purge of what was inside a folder or the trash, and a folder between
     /// the item and the one purged was purged by another device, so it is no longer inside
     FolderPurged,
-    /// the store no longer holds the body of a document made here
+    /// the store no longer holds the body of a document made here, or the definition of a
+    /// template made here
     NoBody,
     /// another device purged the item, and one of its files could not be found to put it back
     Unrecoverable,

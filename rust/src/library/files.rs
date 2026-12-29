@@ -12,11 +12,12 @@ use super::report::FileConflict;
 use super::report::{DocumentFile, OverwrittenFields};
 use super::stamp::{Stamp, Stamped};
 use super::tree::{HashedContent, Item, Tree};
+use super::units::{Unit, listed};
 use super::{
     ConflictError, ContentError, ContentResult, CopyError, CopyPagesError, CopyPagesResult,
     DefinitionError, DefinitionResult, FetchFailure, FetchResult, FileError, ItemEdit, Library,
-    LibraryRef, PageError, PageResult, ReadFailure, ReadResult, State, StoreFailure, StoreResult,
-    SyncError, SyncResult,
+    LibraryRef, PageError, PageResult, ReadFailure, ReadResult, Staged, State, StoreFailure,
+    StoreResult, SyncError, SyncResult,
 };
 use crate::DownloadProgress;
 use crate::client::{Edit, Mutation};
@@ -338,23 +339,18 @@ impl Kind for ContentFile {
     }
 }
 
-/// a page copied into a document, or new with a `.content` kept back, which the document lists
-/// only once its unsent `.content` edits land
-struct CopiedPage {
-    id: ItemId,
-    page: PageId,
-    /// whether later edits made here took it out again
-    deleted: bool,
-}
-
-/// the ids of the page copies `ops` make in a `.content`
-fn copies_in(ops: &Ops) -> impl Iterator<Item = PageId> + '_ {
-    ops.iter()
-        .flat_map(|logged| match &logged.op {
-            FileOp::Content(ContentOp::CopyPages { pages, .. }) => pages.as_slice(),
-            _ => &[],
-        })
-        .map(|copy| copy.page)
+/// whether `ops` put the page `page` in a `.content`
+fn adds(ops: &Ops, page: PageId) -> bool {
+    ops.iter().any(|logged| match &logged.op {
+        FileOp::Content(ContentOp::AddPage { page: added, .. }) => *added == page,
+        FileOp::Content(ContentOp::CopyPages { pages, .. }) => {
+            pages.iter().any(|copy| copy.page == page)
+        }
+        FileOp::Content(
+            ContentOp::SetPages { pages } | ContentOp::SetPageCount { minted: pages, .. },
+        ) => pages.contains(&page),
+        _ => false,
+    })
 }
 
 /// the fields of a document's `.content`
@@ -493,62 +489,113 @@ pub(crate) enum Landed {
 }
 
 impl Settled {
-    /// each page this sync sends that is new to the account, of a document whose `.content` is
-    /// kept back: its copy or addition may have been merged into the `.content` that is
-    fn pages_added_beside_kept_contents(&self, account: &Tree) -> Vec<CopiedPage> {
-        let kept: HashSet<ItemId> = self
-            .outcomes
+    /// keep each `.content` of `units` that lists a new page kept as a conflict
+    fn keep_lists_of_lost_pages(&mut self, units: &[Unit]) {
+        for unit in units {
+            if let Unit::Pages { id, pages } = unit
+                && let Some(reason) = self.lost_page(*id, pages)
+            {
+                self.keep_content(*id, &reason);
+            }
+        }
+    }
+
+    /// the pages of `files` that the `.content` the account is to hold does not list, where
+    /// `held` gives the item of a document whose `.content` this sync does not send
+    // no device shows ink on such a page, so none is sent
+    fn left_out<'held>(
+        &self,
+        files: &[Pending],
+        held: impl Fn(ItemId) -> Option<&'held Item>,
+    ) -> Vec<(ItemId, PageId)> {
+        let mut lists: HashMap<ItemId, HashSet<PageId>> = HashMap::new();
+        files
             .iter()
-            .filter(|outcome| {
-                outcome.file == EditableFile::Content
-                    && matches!(outcome.result, FileResult::Kept(_))
-            })
-            .map(|outcome| outcome.id)
-            .collect();
-        self.outcomes
-            .iter()
-            .filter(|outcome| kept.contains(&outcome.id))
-            .filter_map(|outcome| match outcome.file {
-                EditableFile::Page(page) => Some((outcome.id, page)),
-                EditableFile::Content | EditableFile::Template => None,
-            })
+            .filter_map(|pending| Some((pending.id, pending.file.page()?)))
             .filter(|(id, page)| {
-                account
-                    .get(*id)
-                    .is_some_and(|item| item.page(*page).is_none())
-            })
-            .map(|(id, page)| CopiedPage {
-                id,
-                page,
-                deleted: false,
+                let pages = lists.entry(*id).or_insert_with(|| {
+                    let sent = self.landed.iter().find_map(|(other, landed)| match landed {
+                        Landed::Content(content) if other == id => Some(content),
+                        _ => None,
+                    });
+                    let content = sent.or_else(|| held(*id)?.content.as_ref());
+                    listed(content.map(|content| &**content))
+                });
+                !pages.contains(page)
             })
             .collect()
     }
 
-    /// send no page of `copies` that this sync does not make the account list, as when the
-    /// merge with another device's `.content` left out the copy or the `.content` is itself
-    /// kept back: one deleted here is dropped, and any other is kept as the document not
-    /// listing it
-    fn hold_back_unlisted_copies(&mut self, copies: &[CopiedPage], account: &Tree) {
-        let mut listed: HashMap<ItemId, HashSet<PageId>> = HashMap::new();
-        let mut unlisted: HashMap<(ItemId, PageId), bool> = HashMap::new();
-        for CopiedPage { id, page, deleted } in copies {
-            let pages = listed.entry(*id).or_insert_with(|| {
-                let sent = self.landed.iter().find_map(|(other, landed)| match landed {
-                    Landed::Content(content) if other == id => Some(content),
-                    _ => None,
-                });
-                // a `.content` kept back leaves the account's as it is
-                sent.or_else(|| account.get(*id)?.content.as_ref())
-                    .and_then(|content| content.as_document())
-                    .into_iter()
-                    .flat_map(DocumentContent::page_order)
-                    .collect()
-            });
-            if !pages.contains(page) {
-                unlisted.entry((*id, *page)).or_insert(*deleted);
+    /// why `file` of item `id` is kept as a conflict, if it is
+    fn kept(&self, id: ItemId, file: EditableFile) -> Option<&ConflictReason> {
+        self.outcomes
+            .iter()
+            .find_map(|outcome| match &outcome.result {
+                FileResult::Kept(reason) if outcome.id == id && outcome.file == file => {
+                    Some(reason)
+                }
+                FileResult::Kept(_) | FileResult::Landed | FileResult::Dropped => None,
+            })
+    }
+
+    /// why the first of `pages` that is kept as a conflict is, though the `.content` this sync
+    /// sends for document `id` lists it
+    fn lost_page(&self, id: ItemId, pages: &[PageId]) -> Option<ConflictReason> {
+        let sent = self
+            .landed
+            .iter()
+            .find_map(|(other, landed)| match landed {
+                Landed::Content(content) if *other == id => content.as_document(),
+                _ => None,
+            })?;
+        sent.page_order()
+            .filter(|page| pages.contains(page))
+            .find_map(|page| self.kept(id, EditableFile::Page(page)))
+            .cloned()
+    }
+
+    /// keep the `.content` edits of document `id` as a conflict for `reason`
+    fn keep_content(&mut self, id: ItemId, reason: &ConflictReason) {
+        let content = FileName::Role(FileRole::Content);
+        self.landed
+            .retain(|(other, landed)| *other != id || !matches!(landed, Landed::Content(_)));
+        self.merged
+            .retain(|merged| merged.id != id || merged.file != EditableFile::Content);
+        self.overwritten.retain(|fields| fields.id != id);
+        self.mutations.retain(|mutation| {
+            mutation.id != id
+                || !matches!(&mutation.edit, Edit::PutFile { name, .. } if *name == content)
+        });
+        for outcome in &mut self.outcomes {
+            if outcome.id == id && outcome.file == EditableFile::Content {
+                outcome.result = FileResult::Kept(reason.clone());
+                outcome.sent = None;
             }
         }
+    }
+
+    /// each template `mutations` make whose definition this sync does not send, with the reason
+    pub(crate) fn unmade(&self, mutations: &[Mutation]) -> Vec<(ItemId, ConflictReason)> {
+        mutations
+            .iter()
+            .filter(|mutation| matches!(mutation.edit, Edit::CreateTemplate { .. }))
+            .map(|mutation| mutation.id)
+            .filter(|id| {
+                !self
+                    .landed
+                    .iter()
+                    .any(|(other, landed)| other == id && matches!(landed, Landed::Template(..)))
+            })
+            .map(|id| {
+                let reason = self.kept(id, EditableFile::Template);
+                (id, reason.cloned().unwrap_or(ConflictReason::Purged))
+            })
+            .collect()
+    }
+
+    /// send none of the pages of `unlisted`, each given with whether it was deleted here: one
+    /// that was is dropped, and any other is kept as the document not listing it
+    fn hold_back(&mut self, unlisted: &HashMap<(ItemId, PageId), bool>) {
         if unlisted.is_empty() {
             return;
         }
@@ -571,7 +618,7 @@ impl Settled {
             };
             if let Some(deleted) = unlisted.get(&(outcome.id, page)) {
                 if *deleted {
-                    outcome.result = FileResult::Landed;
+                    outcome.result = FileResult::Dropped;
                 } else if matches!(outcome.result, FileResult::Landed) {
                     outcome.result = FileResult::Kept(ConflictReason::PageDeleted);
                 }
@@ -1831,13 +1878,13 @@ impl<P: Platform> Library<P> {
     /// what the account needs to hold each edited file as this device shows it
     pub(crate) async fn settle_files(
         &self,
-        files: &[Pending],
+        staged: &Staged,
         account: &Tree,
-        projected: &Tree,
         mutations: &[Mutation],
     ) -> SyncResult<Settled, P> {
+        let projected = &*staged.snapshot;
         let mut settled = Settled::default();
-        for pending in files {
+        for pending in &staged.files {
             // a document this device purges takes its unsent edits with it, an unsent document
             // goes with its create, and one being put back with its restore
             let Some(shown) = projected.get(pending.id) else {
@@ -1861,42 +1908,62 @@ impl<P: Platform> Library<P> {
                 }
             }
         }
-        let mut copies = self.copied_pages(files).await?;
-        copies.extend(settled.pages_added_beside_kept_contents(account));
-        settled.hold_back_unlisted_copies(&copies, account);
+        settled.keep_lists_of_lost_pages(&staged.units);
+        let held = |id: ItemId| account.get(id).or_else(|| projected.get(id));
+        let left_out = settled.left_out(&staged.files, held);
+        settled.hold_back(&self.deleted_here(left_out, &staged.files).await?);
         self.rename_templates(account, projected, mutations, &mut settled)
             .await?;
         Ok(settled)
     }
 
-    /// each page that the `.content` edits of `files` copied in
-    async fn copied_pages(&self, files: &[Pending]) -> SyncResult<Vec<CopiedPage>, P> {
-        let mut copied = Vec::new();
-        for Pending { id, file, edits } in files {
-            if *file != EditableFile::Content || copies_in(&edits.ops).next().is_none() {
-                continue;
-            }
-            let ours = match self.ours::<ContentFile>(edits, self.stamps.uuid()).await {
-                Ok(ours) => Some(ours),
-                // edits that do not replay deleted nothing
-                Err(CopyFailure::Copy(_)) => None,
-                Err(CopyFailure::Store(error)) => return Err(SyncError::Store(error)),
+    /// `pages` with whether the `.content` edits of `files` took each out of its document
+    async fn deleted_here(
+        &self,
+        pages: Vec<(ItemId, PageId)>,
+        files: &[Pending],
+    ) -> SyncResult<HashMap<(ItemId, PageId), bool>, P> {
+        let mut found: HashMap<(ItemId, PageId), bool> = HashMap::with_capacity(pages.len());
+        for (id, page) in pages {
+            let mut contents = files
+                .iter()
+                .filter(|pending| pending.id == id && pending.file == EditableFile::Content);
+            let deleted = match contents.next() {
+                Some(Pending { edits, .. }) => match self.takes_out(edits, page).await {
+                    Ok(deleted) => deleted,
+                    // edits that do not replay deleted nothing
+                    Err(CopyFailure::Copy(_)) => false,
+                    Err(CopyFailure::Store(error)) => return Err(SyncError::Store(error)),
+                },
+                None => false,
             };
-            let listed: Option<HashSet<PageId>> = ours
-                .as_deref()
-                .and_then(document_fields)
-                .map(|document| document.page_order().collect());
-            copied.extend(copies_in(&edits.ops).map(|page| {
-                CopiedPage {
-                    id: *id,
-                    page,
-                    deleted: listed
-                        .as_ref()
-                        .is_some_and(|listed| !listed.contains(&page)),
-                }
-            }));
+            found.insert((id, page), deleted);
         }
-        Ok(copied)
+        Ok(found)
+    }
+
+    /// whether the `.content` edits `edits` leave out `page`, which they or a copy they were
+    /// made to listed
+    async fn takes_out(&self, edits: &FileEdits, page: PageId) -> CopyResult<bool, P> {
+        let lists = |content: &HashedContent| {
+            let mut pages = content
+                .as_document()
+                .into_iter()
+                .flat_map(DocumentContent::page_order);
+            pages.any(|listed| listed == page)
+        };
+        if lists(&self.ours::<ContentFile>(edits, self.stamps.uuid()).await?) {
+            return Ok(false);
+        }
+        if adds(&edits.ops, page) {
+            return Ok(true);
+        }
+        let anchor = self.blob(edits.anchor).await?;
+        if lists(&ContentFile::read(&anchor, edits.anchor)?) {
+            return Ok(true);
+        }
+        let base = self.base_of::<ContentFile>(edits).await?;
+        Ok(base.as_ref().is_some_and(lists))
     }
 
     /// write the `.template` of each template a sync renames whose definition this sync does

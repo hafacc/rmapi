@@ -907,6 +907,17 @@ How:
   and sends only what differs from it. Ours is timed by our last edit, the account's by the
   document's `lastModified`, and the document's `.metadata` is rewritten with our time. A
   lost race recomputes from the fetch.
+- **A page's ink is sent only to a document that lists it** (`Settled::left_out`,
+  `rust/src/library/files.rs`). No device shows a page the list leaves out, so ink sent to
+  one would be lost without a word. A page with ink that the account's list lacks, even
+  if the account holds a file for it, and the `.content` that lists it go in one write or
+  not at all (`Unit`, `rust/src/library/units.rs`). And where the list the account is to
+  hold leaves out a page with unsent ink, copied, added or long there, as when another
+  device deleted it or a plain `pages` list was replaced, the ink is kept as a conflict,
+  `PageDeleted`. Ink on a page deleted here goes with the page once a sync sends the list
+  without it. If that `.content` was edited again while the sync ran, the page may be listed
+  again, so its ink stays queued for the next sync, which sends it, or keeps it as a conflict
+  if the page is still out.
 - **A file that doesn't merge is kept, not sent** (§5.4's rule for bodies): its operations
   and anchor move to a conflict copy, held in the blob store and saved with the library, and
   the account's copy shows from then on. It's reported in the sync report's `conflicts` with

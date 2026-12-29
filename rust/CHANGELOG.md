@@ -137,6 +137,18 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   restored from a backup does, instead of showing the newer state and failing every write
   until it restarts. When an answer is older than one it has seen, `Client::refresh` writes
   that older root back unchanged, which the account refuses unless it is still there.
+- A library sends files that need each other only together: a template made in it with its
+  definition, and a page added and drawn on with the `.content` that lists it. One made or
+  edited while a sync was reading the account could be sent alone, so no device could read the
+  template, whose definition was never sent after it, and until the next sync no document
+  listed the page. A library that still holds the definition of a template left so sends it on
+  its next sync. A template whose definition the store lost before its first sync is not sent
+  either, and is reported as a lost edit with `LostReason::NoBody`. If a page or its `.content`
+  is kept as a conflict, both are.
+- What is drawn in a library on a page that another device deletes before it is sent, or that
+  a list another device wrote leaves out, is kept as a conflict with
+  `ConflictReason::PageDeleted` and reported. It was sent to a page no device shows, and
+  nothing said so.
 - A PDF or EPUB still downloading through a client when the library loaded into it signs out is
   dropped, and no longer stored after the sign-out emptied the store. A `FileStore` waits, before
   it empties itself, for any write still on its way to the disk after its caller was dropped.
