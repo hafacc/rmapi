@@ -37,7 +37,8 @@ impl<P: Platform> Library<P> {
     /// save the edits made since the last save through the platform's
     /// [state store](Platform::state)
     ///
-    /// This is for an edit that should outlast a crash before the next sync. When the records
+    /// A sync saves too, but an edit made since the last sync or save is lost when the program
+    /// quits, so call this after edits that must survive a quit. When the records
     /// cannot be added, the save replaces them all with a snapshot instead. A save that fails
     /// keeps what it took, and the next save writes it first.
     ///
@@ -99,6 +100,7 @@ impl<P: Platform> Library<P> {
     fn take_unsaved(&self) -> (Vec<Bytes>, u64) {
         let (records, seq) = {
             let mut state = lock(&self.state);
+            state.ledger.journal.claim_for(self.client.raw().account());
             state.ledger.flush_sync();
             let seq = state.ledger.last_seq();
             (state.ledger.journal.take(), seq)
@@ -133,6 +135,7 @@ impl<P: Platform> Library<P> {
         let dump = self.client.raw().cache_entries();
         let (seq, snapshot, items) = {
             let mut state = lock(&self.state);
+            state.ledger.journal.claim_for(self.client.raw().account());
             state.ledger.flush_sync();
             let seq = state.ledger.last_seq();
             let items = state.ledger.base.len();

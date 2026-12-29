@@ -38,7 +38,18 @@ pub(crate) fn given_session() -> crate::auth::SessionToken {
 
 /// a session token whose device id is `device`
 pub(crate) fn session_of(device: &str) -> crate::auth::SessionToken {
-    let payload = format!(r#"{{"device-id":"{device}"}}"#);
+    session_with(&format!(r#"{{"device-id":"{device}"}}"#))
+}
+
+/// a session token whose device id is `device` and which names `account`, as a real one does
+pub(crate) fn session_for(device: &str, account: &str) -> crate::auth::SessionToken {
+    session_with(&format!(
+        r#"{{"auth0-profile":{{"UserID":"{account}"}},"device-id":"{device}"}}"#
+    ))
+}
+
+/// a session token whose claims are `payload`
+fn session_with(payload: &str) -> crate::auth::SessionToken {
     crate::auth::SessionToken::parse(format!(
         "header.{}.signature",
         crate::hash::base64(payload.as_bytes())

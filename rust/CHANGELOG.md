@@ -6,6 +6,17 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `set_session`, on `Client` and `RawClient`, also refuses a session that names
+  another account than the client's device token, an earlier session or the library loaded
+  did, and fails with a `SetSessionError`, either `OtherDevice`, which holds the `OtherDevice`
+  it failed with before, or `OtherAccount`. A session that names no account is taken.
+- The state a library saves names its account as well as its device, and `Library::load` clears
+  state saved for another account as it does state saved under another device, so one account's
+  unsent edits never go to another. State an earlier version saved names no account and still
+  loads, but an earlier version cannot load state this one saved.
+
 ## [0.1.3] - 2026-11-29
 
 ### Fixed

@@ -202,11 +202,18 @@ its client edit pages as two installs. Neither is saved; once either edits a pag
 `Page::authors` lists it.
 
 A client's device never changes: `RawClient` holds it outside the session, and
-`set_session` refuses a token of another device. The snapshot holds the device a library was saved under, and the first record
-after it names it (`Entry::Device`, written before the first entry of any other kind).
-`Library::load` checks both against its client's device (`is_clients`,
-`src/library/journal.rs`), so a library's saved state and its client are one device's: state
-saved under another device, as by an earlier sign-in, is cleared from the state store and
+`set_session` refuses a token of another device. Its account is the one its device token
+names, or else the first a session token given to it names (the `UserID` of its
+`auth0-profile` claim), and `set_session` refuses a token that names another; a session
+fetched with the device token is not compared, as it can be of no other account.
+
+The snapshot holds the device and account a library was saved under, and the first records of
+a log with no snapshot name them (`Entry::Device`, then `Entry::Account` where the account is
+known). State an earlier build saved names no account, so the first record added to it does.
+`Library::load` checks both against its client's (`is_clients`,
+`src/library/journal.rs`), the accounts only where both sides know one, since two accounts
+can be signed in under one device id. State saved under another
+device or account, as by an earlier sign-in, is cleared from the state store and
 the library starts empty, since its unsent edits cannot be sent from the new sign-in. The
 platform's store, named by hash, stays.
 

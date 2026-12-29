@@ -1,7 +1,7 @@
 //! the [`Client`], and reading the root and each item's json files
 
 use crate::ClientOptions;
-use crate::auth::{DeviceId, DeviceToken, OtherDevice, SessionToken};
+use crate::auth::{DeviceId, DeviceToken, SessionToken, SetSessionError};
 use crate::entities::{FileHash, ItemFile, ItemId, ItemRef, PageId};
 use crate::error::{Conflicted, Error, KindError, Result, ValidationError, ValidationErrorKind};
 use crate::files::{FileRole, Metadata};
@@ -209,13 +209,15 @@ impl<P: Platform> Client<P> {
         self.raw.platform()
     }
 
-    /// replace the session token with another of the same device
+    /// replace the session token with another of the same device and account
     ///
     /// Once a library signed out through this client, it ignores the token and returns `Ok`.
     ///
     /// # Errors
-    /// [`OtherDevice`] if `token` names another device, and the old token stays.
-    pub fn set_session(&self, token: SessionToken) -> std::result::Result<(), OtherDevice> {
+    /// [`SetSessionError`] if `token` names another device, or another account than the
+    /// client's device token, an earlier session or the state of the library loaded named, and
+    /// the old token stays. A token that names no account is taken.
+    pub fn set_session(&self, token: SessionToken) -> std::result::Result<(), SetSessionError> {
         self.raw.set_session(token)
     }
 

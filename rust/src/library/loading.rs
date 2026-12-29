@@ -1,6 +1,6 @@
 //! rebuilding a library from what its platform saved
 
-use super::journal::{self, LoadError};
+use super::journal::{self, LoadError, Owner};
 use super::ledger::Ledger;
 use super::saving::Saving;
 use super::{Library, StampSource, State, SyncReport, open};
@@ -29,6 +29,14 @@ fn settled(mut ledger: Ledger) -> Ledger {
     ledger.edits = u64::from(!ledger.changes.is_empty() || !ledger.documents.is_empty());
     ledger.place_queued();
     ledger
+}
+
+/// the device and account `client`'s library is saved under
+fn owner_of<P: Platform>(client: &Client<P>) -> Owner {
+    Owner {
+        device: client.device_id().clone(),
+        account: client.raw().account(),
+    }
 }
 
 /// the choices made when a library is loaded
@@ -121,10 +129,12 @@ impl<P: Platform> Library<P> {
     ///
     /// `client` is a [`Client`] or an `Arc` of one, which [`client`](Library::client) shares.
     ///
-    /// The saved state is tied to the client's device: with nothing saved the library starts
-    /// empty under the client's device. State saved under another device, as by an earlier
-    /// sign-in, is cleared from the state store and the library starts empty, since its unsent
-    /// edits cannot be sent from this one; the blobs in the platform's store stay.
+    /// The saved state is tied to the client's device and account: with nothing saved the
+    /// library starts empty under the client's. State saved under another device, as by a
+    /// sign-in on another machine or under another name, or for another account signed in as
+    /// the same device, is cleared from the state store and the library starts empty, since its
+    /// unsent edits cannot be sent from this one; the blobs in the platform's store stay. A
+    /// client made from a session token that names no account is held to its device alone.
     ///
     /// # Errors
     /// [`LoadFailed`] with a [`LoadError`] if the state store fails, the saved bytes cannot be
@@ -179,14 +189,14 @@ impl<P: Platform> Library<P> {
         options: &LibraryOptions,
     ) -> Self {
         let ReadState { ledger, sizes } = read.unwrap_or_else(|| ReadState {
-            ledger: settled(Ledger::empty(client.device_id().clone())),
+            ledger: settled(Ledger::empty(owner_of(&client))),
             sizes: (0, Saving::loaded(0)),
         });
         Self::with_ledger(client, ledger, options, sizes)
     }
 
     /// the ledger `saved` holds for `client` with the sizes it was saved as, or `None` if it
-    /// was saved under another device
+    /// was saved under another device or for another account
     fn read_saved(
         client: &Client<P>,
         saved: &SavedState,
@@ -203,20 +213,18 @@ impl<P: Platform> Library<P> {
         }))
     }
 
-    /// the ledger the saved state holds, for `client`, or `None` if it is another device's
+    /// the ledger the saved state holds, for `client`, or `None` if it is another device's or
+    /// account's
     fn read_ledger(
         client: &Client<P>,
         snapshot: Option<&[u8]>,
         log: &[impl AsRef<[u8]>],
     ) -> Result<Option<Ledger>, LoadError<P::Error>> {
-        let device = client.device_id();
+        let owner = owner_of(client);
         let snapshot = snapshot.map(journal::read_snapshot).transpose()?;
-        let saved = snapshot
-            .as_ref()
-            .map_or(device, |snapshot| &snapshot.device);
         let covered = snapshot.as_ref().map_or(0, |snapshot| snapshot.seq);
         let records = journal::read_log(covered, log)?;
-        if !journal::is_clients(saved, covered, &records, device)? {
+        if !journal::is_clients(snapshot.as_ref(), &records, &owner)? {
             return Ok(None);
         }
         let mut ledger = match snapshot {
@@ -226,11 +234,15 @@ impl<P: Platform> Library<P> {
                 }
                 Ledger::from_snapshot(snapshot)
             }
-            None => Ledger::empty(device.clone()),
+            None => Ledger::empty(Owner {
+                account: None,
+                ..owner.clone()
+            }),
         };
         for record in records {
             ledger.replay(record);
         }
+        ledger.journal.claim_for(owner.account);
         Ok(Some(settled(ledger)))
     }
 
@@ -244,6 +256,9 @@ impl<P: Platform> Library<P> {
         let install = client.raw().library_install();
         let stamps = StampSource::new(install);
         stamps.observe(ledger.clock);
+        if let Some(account) = &ledger.journal.owner.account {
+            client.raw().claim_for(account);
+        }
         let max_batch = client.platform().max_batch();
         Self {
             client,

@@ -28,11 +28,7 @@ impl DeviceToken {
         let token = token.into();
         let claims = jwt_claims(&token)?;
         let device = device_of(&claims)?;
-        let account = claims
-            .get("auth0-userid")
-            .and_then(serde_json::Value::as_str)
-            .map(AccountId::new)
-            .ok_or(TokenError::NoAccount)?;
+        let account = account_in(claims.get("auth0-userid")).ok_or(TokenError::NoAccount)?;
         Ok(Self {
             token,
             device,
@@ -131,6 +127,13 @@ fn device_of(claims: &Claims) -> std::result::Result<DeviceId, TokenError> {
         .and_then(serde_json::Value::as_str)
         .map(DeviceId::new)
         .ok_or(TokenError::NoDeviceId)
+}
+
+/// the account a claim holds the id of
+fn account_in(claim: Option<&serde_json::Value>) -> Option<AccountId> {
+    claim
+        .and_then(serde_json::Value::as_str)
+        .map(AccountId::new)
 }
 
 /// the id a device registered under
@@ -233,6 +236,62 @@ impl Display for OtherDevice {
 
 impl std::error::Error for OtherDevice {}
 
+/// a session token names an account other than the client's
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OtherAccount {
+    /// the client's account
+    pub expected: AccountId,
+    /// the account the token names
+    pub found: AccountId,
+}
+
+impl Display for OtherAccount {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the session token is for account {}, not this client's account {}",
+            self.found, self.expected
+        )
+    }
+}
+
+impl std::error::Error for OtherAccount {}
+
+/// why a client refused a session token given to it
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SetSessionError {
+    /// the token names another device
+    OtherDevice(OtherDevice),
+    /// the token names the client's device registered to another account
+    OtherAccount(OtherAccount),
+}
+
+impl From<OtherDevice> for SetSessionError {
+    fn from(other: OtherDevice) -> Self {
+        Self::OtherDevice(other)
+    }
+}
+
+impl From<OtherAccount> for SetSessionError {
+    fn from(other: OtherAccount) -> Self {
+        Self::OtherAccount(other)
+    }
+}
+
+impl Display for SetSessionError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherDevice(other) => Display::fmt(other, formatter),
+            Self::OtherAccount(other) => Display::fmt(other, formatter),
+        }
+    }
+}
+
+// each variant's text is the inner error's own, so there is no source to add
+impl std::error::Error for SetSessionError {}
+
 /// the text is not a jwt
 struct NotAJwt;
 
@@ -271,6 +330,8 @@ impl std::error::Error for TokenError {}
 pub struct SessionToken {
     token: String,
     device: DeviceId,
+    /// absent for a token that names none
+    account: Option<AccountId>,
 }
 
 impl SessionToken {
@@ -280,8 +341,18 @@ impl SessionToken {
     /// [`TokenError`] if `token` is not a jwt that names a device.
     pub fn parse(token: impl Into<String>) -> std::result::Result<Self, TokenError> {
         let token = token.into();
-        let device = device_of(&jwt_claims(&token)?)?;
-        Ok(Self { token, device })
+        let claims = jwt_claims(&token)?;
+        let device = device_of(&claims)?;
+        let account = account_in(
+            claims
+                .get("auth0-profile")
+                .and_then(|profile| profile.get("UserID")),
+        );
+        Ok(Self {
+            token,
+            device,
+            account,
+        })
     }
 
     /// the token as issued
@@ -300,6 +371,11 @@ impl SessionToken {
     #[must_use]
     pub const fn device_id(&self) -> &DeviceId {
         &self.device
+    }
+
+    /// the account the token is for, if it names one
+    pub(crate) const fn account(&self) -> Option<&AccountId> {
+        self.account.as_ref()
     }
 }
 

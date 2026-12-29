@@ -1,6 +1,6 @@
 use super::{Client, ClientOptions, DocumentOptions, Edit, Mutation, OnConflict};
 use crate::ClientFiles as _;
-use crate::auth::{DeviceId, OtherDevice, SessionToken};
+use crate::auth::{DeviceId, OtherDevice, SessionToken, SetSessionError};
 use crate::entities::ItemKind;
 use crate::entities::{BodyKind, FileHash, FolderRef, ItemId, ItemRef, PageId, Parent};
 use crate::entities::{Destination, DocumentBody};
@@ -19,6 +19,7 @@ use crate::platform::Body;
 use crate::platform::{Method, Request};
 use crate::raw::{SchemaVersion, SendBodyError};
 use bytes::Bytes;
+use std::assert_matches;
 use std::time::Duration;
 
 fn pdf_name() -> FileName {
@@ -48,10 +49,10 @@ fn a_session_of_another_device_is_refused() {
     .unwrap();
     assert_eq!(
         api.set_session(other),
-        Err(OtherDevice {
+        Err(SetSessionError::OtherDevice(OtherDevice {
             expected: DeviceId::new("a-device"),
             found: DeviceId::new("5bd526e8-a264-4e7b-ac82-78fbd72960b8"),
-        })
+        }))
     );
     assert_eq!(api.device_id().as_str(), "a-device");
     assert_eq!(
@@ -64,6 +65,38 @@ fn a_session_of_another_device_is_refused() {
     assert_eq!(
         &*api.raw().bearer(),
         "Bearer a.eyJkZXZpY2UtaWQiOiJhLWRldmljZSJ9.later"
+    );
+}
+
+#[test]
+fn a_session_of_another_account_is_refused_once_one_is_known() {
+    let session = |account| crate::fake::session_for("a-device", account);
+    // the device token names the account
+    let device = crate::auth::DeviceToken::parse(crate::fake::DEVICE_TOKEN).unwrap();
+    let env = TestEnv::new(FakeCloud::default());
+    let api = crate::fake::of_device(env, &device, &options());
+    let error = api.set_session(session("auth0|another")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the session token is for account auth0|another, not this client's account auth0|an-account"
+    );
+    assert_matches!(error, SetSessionError::OtherAccount(_));
+    assert_eq!(&*api.raw().bearer(), "", "the old token stays");
+    api.set_session(session("auth0|an-account")).unwrap();
+    // one that names no account cannot be told apart
+    api.set_session(given_session()).unwrap();
+
+    // a client of a session that names none takes the first account a session names
+    let api = client(&FakeCloud::default());
+    api.set_session(session("auth0|another")).unwrap();
+    assert_matches!(
+        api.set_session(session("auth0|an-account")),
+        Err(SetSessionError::OtherAccount(other)) if other.expected.as_str() == "auth0|another"
+    );
+    let elsewhere = crate::fake::session_for("phone", "auth0|an-account");
+    assert_matches!(
+        api.set_session(elsewhere),
+        Err(SetSessionError::OtherDevice(_))
     );
 }
 
@@ -83,7 +116,10 @@ async fn a_session_of_another_device_keeps_the_session_it_had() {
         .answer_auth_with("a.eyJkZXZpY2UtaWQiOiJwaG9uZSJ9.session");
     let fetched = fetched_session(&api).await.unwrap();
     let error = api.set_session(fetched).unwrap_err();
-    assert_eq!(error.found.as_str(), "phone");
+    assert_matches!(
+        error,
+        SetSessionError::OtherDevice(other) if other.found.as_str() == "phone"
+    );
     assert_eq!(api.device_id().as_str(), "a-device");
     assert_eq!(
         &*api.raw().bearer(),

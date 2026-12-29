@@ -118,7 +118,9 @@ async fn a_session_set_before_any_request_is_checked_against_the_device_token() 
     let api = of_device(&cloud, &options());
     // {"device-id":"other"}
     let other = SessionToken::parse("a.eyJkZXZpY2UtaWQiOiJvdGhlciJ9.other").unwrap();
-    let refused = api.set_session(other).unwrap_err();
+    let crate::SetSessionError::OtherDevice(refused) = api.set_session(other).unwrap_err() else {
+        panic!("expected another device's session");
+    };
     assert_eq!(refused.expected.as_str(), "a-device");
     assert_eq!(refused.found.as_str(), "other");
     api.set_session(SessionToken::parse(GIVEN_SESSION).unwrap())
