@@ -139,6 +139,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   it empties itself, for any write still on its way to the disk after its caller was dropped.
 - `Client::put_many_pages` refuses a page given twice with `PutPageError::PageTwice`, before it
   reads anything, instead of writing only the last of the two.
+- `testing::Seeding::notebook` with no pages adds a notebook that reads, where its `.content`
+  was refused for lacking `lastOpened`.
 - `Library::prune_store` no longer gets in the way of another call that is writing a file. With
   `NativePlatform` it failed when that call finished while it ran, and on an account with
   nothing in it, it removed the directory the file was about to go in. Another store could

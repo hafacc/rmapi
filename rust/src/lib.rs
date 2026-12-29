@@ -142,8 +142,10 @@
 //!   `Generation`, `PageVersion` and `LibraryVersion`, for a language binding to carry them as
 //!   numbers or bytes; and [`views`], the flat buffers a binding hands pages and listings
 //!   over in. It implies `client`, `library`, `page` and `template`.
-//! - `cli` builds the `rmapi` command line, and implies `default-platform`, `native` and
-//!   `client`.
+//! - `testing` adds `testing::FakeCloud`, an in-memory reMarkable cloud that a platform hands
+//!   its requests to in an app's tests.
+//! - `cli` builds the `rmapi` command line, and implies `default-platform`, `native`, `client`
+//!   and `template`.
 #![cfg_attr(
     not(feature = "native"),
     doc = "",
