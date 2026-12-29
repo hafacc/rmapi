@@ -1,5 +1,6 @@
 //! the progress and outcome of a sync, and what the library says of its syncs
 
+use super::report::Unreported;
 use super::{Library, RootBackup, SyncReport};
 use crate::entities::ItemId;
 use crate::platform::Platform;
@@ -143,6 +144,16 @@ impl SyncOutcome {
             | Self::Synced { report, .. }
             | Self::Contended { report, .. } => report,
         }
+    }
+
+    /// the outcome with what the library held to report
+    pub(super) fn reporting(mut self, unreported: Unreported) -> Self {
+        match &mut self {
+            Self::UpToDate { report }
+            | Self::Synced { report, .. }
+            | Self::Contended { report, .. } => report.add_unreported(unreported),
+        }
+        self
     }
 
     /// the number of edits sent

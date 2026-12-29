@@ -296,54 +296,10 @@ struct State {
     sending: Option<SendProgress>,
     /// the last sync failure
     last_failure: Option<SyncFailure>,
-    /// edits given up by a sync that returned no report
-    unreported: SyncReport,
     /// the `.content` a document's edits last made
     replayed: Option<files::Replayed>,
     /// the page a read last merged with a newer account copy
     merged_page: Option<files::MergedPage>,
-}
-
-impl State {
-    /// keep `losses` for the next report: the overwritten fields in the ledger, which saves
-    /// them, and the rest here
-    fn carry(&mut self, mut losses: SyncReport) {
-        for fields in std::mem::take(&mut losses.overwritten) {
-            self.ledger.overwrote(fields);
-        }
-        self.unreported.absorb(losses);
-    }
-}
-
-/// a sync's report so far, whose lost edits go to the next report if this one is dropped
-struct Carried<'library> {
-    state: &'library Mutex<State>,
-    report: SyncReport,
-}
-
-impl<'library> Carried<'library> {
-    /// start from what earlier syncs and puts left behind
-    fn take(state: &'library Mutex<State>) -> Self {
-        let mut held = lock(state);
-        let mut report = std::mem::take(&mut held.unreported);
-        report.overwritten.extend(held.ledger.take_overwritten());
-        drop(held);
-        Carried { state, report }
-    }
-
-    /// the report to give the caller
-    fn reported(mut self) -> SyncReport {
-        std::mem::take(&mut self.report)
-    }
-}
-
-impl Drop for Carried<'_> {
-    fn drop(&mut self) {
-        let left = std::mem::take(&mut self.report).losses();
-        if left != SyncReport::default() {
-            lock(self.state).carry(left);
-        }
-    }
 }
 
 /// a count of one sync in flight, until dropped

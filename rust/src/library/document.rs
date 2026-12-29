@@ -596,6 +596,16 @@ impl FileEdits {
         }
     }
 
+    /// a hash of the copy these edits make, by its anchor and the edits, which names them where
+    /// others start from the same anchor, as a page's and those of a writer's copy of it can
+    #[expect(clippy::expect_used, reason = "serializing plain data cannot fail")]
+    pub(crate) fn name(&self) -> FileHash {
+        let ops: Vec<&Logged> = self.ops.iter().collect();
+        let bytes =
+            serde_json::to_vec(&(&self.anchor, ops)).expect("edits are plain data and serialize");
+        FileHash::of(&bytes)
+    }
+
     /// the hash of each blob the edits need
     pub(crate) fn blobs(&self) -> impl Iterator<Item = FileHash> {
         std::iter::once(self.anchor)
@@ -637,12 +647,13 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
+    /// the conflict that stands for these edits and no others
     pub(crate) fn conflict(&self) -> super::FileConflict {
         super::FileConflict {
             id: self.id,
             file: self.file,
             reason: self.reason.clone(),
-            hash: self.edits.anchor,
+            hash: self.edits.name(),
         }
     }
 }

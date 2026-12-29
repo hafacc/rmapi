@@ -3,11 +3,12 @@ use crate::entities::InstallId;
 use crate::entities::{DocumentKind, FileHash, ItemId, Parent};
 use crate::fake::id;
 use crate::library::change::ItemEdit;
-use crate::library::journal::Owner;
+use crate::library::journal::{self, Owner};
 use crate::library::stamp::{Stamp, Stamped, Writer};
 use crate::library::tree::{Item, Tree};
 use crate::raw::{Generation, RootInfo, SchemaVersion};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::sync::Arc;
 
 fn local(millis: u64) -> Stamp {
@@ -96,7 +97,7 @@ fn a_queued_edit_to_a_dropped_id_puts_it_back() {
     );
     ledger.edit(rename("mine", 5));
     let tidied = ledger.fetched(&root(2), &snapshot(&[]), 0);
-    assert_eq!(tidied.lost, []);
+    assert_eq!(tidied.lost_edits, []);
     assert!(ledger.base.is_empty(), "the base is the account");
     assert!(ledger.restoring.contains_key(&id("a")));
     assert_eq!(ledger.derived.get(id("a")).unwrap().name.value, "mine");
@@ -108,7 +109,7 @@ fn a_queued_edit_to_an_id_never_seen_applies_to_nothing() {
     ledger.fetched(&root(1), &snapshot(&[]), 0);
     ledger.edit(rename("mine", 5));
     let tidied = ledger.fetched(&root(2), &snapshot(&[]), 0);
-    assert_eq!(tidied.lost.len(), 1);
+    assert_eq!(tidied.lost_edits.len(), 1);
     assert!(ledger.derived.is_empty());
 }
 
@@ -638,6 +639,42 @@ fn a_reader_too_far_behind_starts_again() {
 }
 
 #[test]
+fn overwritten_fields_an_earlier_build_saved_are_still_reported() {
+    let fields = |ledger: &Ledger| -> Vec<String> {
+        let items = ledger.unreported.overwritten.iter();
+        items
+            .flat_map(|item| item.fields().iter().map(str::to_owned))
+            .collect()
+    };
+    let owner = Owner::named("device");
+    let mut ledger = Ledger::empty(owner.clone());
+    ledger.fetched(&root(1), &Tree::default(), 0);
+    ledger.flush_sync();
+    let saved = |value: &mut serde_json::Value| {
+        value["overwritten"] = serde_json::json!([{ "id": id("doc"), "fields": ["margins"] }]);
+    };
+
+    let mut snapshot = serde_json::to_value(ledger.snapshot(None)).unwrap();
+    saved(&mut snapshot);
+    let state =
+        journal::read_snapshot::<Infallible>(&serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    assert_eq!(fields(&Ledger::from_snapshot(state)), ["margins"]);
+
+    let mut loaded = Ledger::empty(owner);
+    for record in ledger.journal.take() {
+        let mut entry: serde_json::Value = serde_json::from_slice(&record.write()).unwrap();
+        if entry["entry"].get("Synced").is_some() {
+            saved(&mut entry["entry"]["Synced"]);
+        }
+        let bytes = serde_json::to_vec(&entry).unwrap();
+        for record in journal::read_log::<Infallible>(record.seq - 1, [bytes]).unwrap() {
+            loaded.replay(record);
+        }
+    }
+    assert_eq!(fields(&loaded), ["margins"]);
+}
+
+#[test]
 fn an_unheard_write_stays_in_doubt_until_the_root_is_sure() {
     let mut ledger = Ledger::empty(Owner::named("device"));
     ledger.fetched(&root(1), &Tree::default(), 0);
@@ -656,6 +693,29 @@ fn an_unheard_write_stays_in_doubt_until_the_root_is_sure() {
     ledger.writes_over(Generation(0));
     assert!(ledger.may_predate_a_write(Generation(1)), "the later one");
     assert!(!ledger.may_predate_a_write(Generation(2)));
-    ledger.heard();
+    ledger.heard(&Tree::default());
     assert!(!ledger.may_predate_a_write(Generation(1)));
+}
+
+#[test]
+fn an_item_another_device_puts_back_once_an_unheard_write_is_ruled_out_is_not_ours() {
+    let account = || snapshot(&[(id("a"), item("one", Parent::Root, 1))]);
+    for confirmed in [false, true] {
+        let mut ledger = Ledger::empty(Owner::named("device"));
+        ledger.fetched(&root(1), &account(), 0);
+        ledger.edit(rename("two", 5));
+        ledger.fetched(&root(2), &Tree::default(), 0);
+        assert_eq!(ledger.writes_over(Generation(2)), [id("a")]);
+        // it never landed, as the account shows either way
+        if confirmed {
+            ledger.heard(&Tree::default());
+        } else {
+            ledger.fetched(&root(3), &Tree::default(), 0);
+        }
+        let put_back = ledger.writes_over(Generation(3));
+        assert_eq!(put_back, [id("a")], "confirmed: {confirmed}");
+        ledger.unwritten(&put_back);
+        let report = ledger.fetched(&root(4), &account(), 0);
+        assert_eq!(report.recovered, [], "confirmed: {confirmed}");
+    }
 }

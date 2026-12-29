@@ -170,6 +170,18 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 - An item purged in a library stays purged when the library had put it back after another
   device purged it, the answer to that write was lost, and the account's next answer was from
   before it. The purge was dropped as already done, so the item came back.
+- A lost edit, conflict, overwritten field or recovered item is no longer missing from every
+  report when the sync that found it fails, is dropped or is cut off by the program quitting,
+  when the answer to its write is lost, or, for an overwritten field, when another edit is
+  made to the file before the next sync. Each is saved with the library until a sync that
+  succeeds returns it, and can be reported twice if the program quits after that and before
+  the next save.
+- Two conflicts of one page that started from the same copy, as of its unsent edits and of an
+  open page closed later, each give their own bytes from `Conflict::bytes`, and
+  `Conflict::discard` discards only that one. Both gave the first one's, and discarding it
+  discarded both. `FileConflict::hash` now names the edits kept, where it was the hash of the
+  copy they started from, and `Conflict::bytes` of a discarded conflict fails with
+  `ConflictError::Discarded`, where it failed with `CopyError::Unavailable`.
 
 ## [0.1.3] - 2026-11-29
 

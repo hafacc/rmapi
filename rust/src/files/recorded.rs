@@ -18,6 +18,16 @@ impl Overwritten {
         Self(paths)
     }
 
+    /// add the fields of `later` that are not listed
+    #[cfg(feature = "library")]
+    pub(crate) fn absorb(&mut self, later: Self) {
+        for path in later.0 {
+            if !self.0.contains(&path) {
+                self.0.push(path);
+            }
+        }
+    }
+
     /// each field's path
     #[must_use]
     pub fn iter(&self) -> OverwrittenIter<'_> {

@@ -3,7 +3,7 @@
 use super::journal::{self, Authors, LoadError, Owner};
 use super::ledger::Ledger;
 use super::saving::Saving;
-use super::{Library, StampSource, State, SyncReport, open};
+use super::{Library, StampSource, State, open};
 use crate::client::Client;
 use crate::coalesce::Coalescer;
 #[cfg(test)]
@@ -296,7 +296,6 @@ impl<P: Platform> Library<P> {
                 fetching: None,
                 sending: None,
                 last_failure: None,
-                unreported: SyncReport::default(),
                 replayed: None,
                 merged_page: None,
             }),

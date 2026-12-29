@@ -4,9 +4,9 @@ use super::document::content_bytes;
 use super::files::Settled;
 use super::tree::ItemChange;
 use super::{
-    Active, Carried, FETCH_CONCURRENCY, FetchProgress, Item, ItemEdit, Library, MAX_ATTEMPTS,
-    RootBackup, SendProgress, Staged, Stamp, Stamped, SyncError, SyncFailure, SyncFailureKind,
-    SyncOutcome, SyncProgress, SyncReport, SyncResult, Tree, derive,
+    Active, FETCH_CONCURRENCY, FetchProgress, Item, ItemEdit, Library, MAX_ATTEMPTS, RootBackup,
+    SendProgress, Staged, Stamp, Stamped, SyncError, SyncFailure, SyncFailureKind, SyncOutcome,
+    SyncProgress, SyncReport, SyncResult, Tree, derive,
 };
 use crate::client::{CommitOutcome, Edit, Mutation, Tally, WrittenItem};
 use crate::entities::ItemKind;
@@ -86,16 +86,24 @@ impl<P: Platform> Library<P> {
         let _gate = self.sync_gate.lock().await;
         // a root read begun before this call may miss the change the call was made for
         let answered = self.answered.load(Ordering::Acquire) > before;
-        if options.join_running && answered && self.unsent() == 0 {
-            Ok(SyncOutcome::UpToDate {
+        let outcome = if options.join_running && answered && self.unsent() == 0 {
+            SyncOutcome::UpToDate {
                 report: SyncReport::default(),
-            })
+            }
         } else {
-            self.gated_pass(&mut on_progress).await
-        }
+            self.gated_pass(&mut on_progress).await?
+        };
+        Ok(self.reported(outcome))
     }
 
-    /// save, run one pass and save what it brought in, for a caller holding the sync gate
+    /// `outcome` with what the library held to report, for a call that returns it with no
+    /// await in between
+    pub(super) fn reported(&self, outcome: SyncOutcome) -> SyncOutcome {
+        outcome.reporting(lock(&self.state).ledger.report())
+    }
+
+    /// save, run one pass and save what it brought in, for a caller holding the sync gate,
+    /// leaving what the library holds to report to [`reported`](Self::reported)
     pub(super) async fn gated_pass(
         &self,
         on_progress: &mut impl FnMut(SyncProgress),
@@ -106,12 +114,7 @@ impl<P: Platform> Library<P> {
             Err(error) => Err(error.into()),
         };
         let mut outcome = match saved {
-            Ok(()) => {
-                let mut carried = Carried::take(&self.state);
-                self.fetch_and_push(on_progress, &mut carried.report)
-                    .await
-                    .map(|landed| landed.with(carried.reported()))
-            }
+            Ok(()) => self.fetch_and_push(on_progress).await,
             Err(error) => Err(error),
         };
         let read = outcome.is_ok();
@@ -120,11 +123,7 @@ impl<P: Platform> Library<P> {
         let saved = self.save_and_compact().await;
         outcome = match (outcome, saved) {
             (Ok(landed), Ok(())) => Ok(landed),
-            (Ok(landed), Err(error)) => {
-                // the next report gives what this one would have
-                lock(&self.state).carry(landed.report().clone().losses());
-                Err(SyncError::Save(error))
-            }
+            (Ok(_), Err(error)) => Err(SyncError::Save(error)),
             // the pass's error is the one to report, and the next save writes what this kept
             (Err(error), _) => Err(error),
         };
@@ -153,18 +152,18 @@ impl<P: Platform> Library<P> {
         outcome
     }
 
-    /// run one pass, adding what it finds to `report` as it goes
+    /// run one pass
     async fn fetch_and_push(
         &self,
         on_progress: &mut impl FnMut(SyncProgress),
-        report: &mut SyncReport,
-    ) -> SyncResult<Landed, P> {
+    ) -> SyncResult<SyncOutcome, P> {
         let mut retries = 0;
+        let mut report = SyncReport::default();
         // a round that gives something up stages again without counting, and each gives up
         // at least one item, so those rounds end
         while retries < MAX_ATTEMPTS {
             let mut fetched = self.fetch(on_progress).await?;
-            let Some(staged) = self.take_in(&mut fetched, report).await? else {
+            let Some(staged) = self.take_in(&mut fetched, &mut report).await? else {
                 retries = retries.saturating_add(1);
                 continue;
             };
@@ -176,27 +175,25 @@ impl<P: Platform> Library<P> {
             let files = self.settle_files(&staged, &snapshot, &mutations).await?;
             let unmade = files.unmade(&mutations);
             if !unmade.is_empty() {
-                let given_up = self.transition(|ledger| ledger.abandon_templates(unmade));
-                report.lost_edits.extend(given_up.lost);
-                report.conflicts.extend(given_up.conflicts);
+                self.transition(|ledger| ledger.abandon_templates(unmade));
                 // staged with templates that are no longer made
                 continue;
             }
             mutations.extend(files.mutations.iter().cloned());
-            if self.gave_up_restores(&mutations, report).await? {
+            if self.gave_up_restores(&mutations).await? {
                 // staged with items that are no longer put back
                 continue;
             }
             let missing = self.send_bodies(&mutations, on_progress).await?;
             if !missing.is_empty() {
-                let given_up = self.transition(|ledger| ledger.abandon(&missing));
-                report.lost_edits.extend(given_up.lost);
-                report.conflicts.extend(given_up.conflicts);
+                self.transition(|ledger| ledger.abandon(&missing));
                 // staged with documents that are no longer made
                 continue;
             }
+            self.report_overwritten(&files, !mutations.is_empty())
+                .await?;
             if mutations.is_empty() {
-                if staged.has_edits() && !self.confirmed(&mut root).await? {
+                if staged.has_edits() && !self.confirmed(&mut root, &snapshot).await? {
                     retries = retries.saturating_add(1);
                     continue;
                 }
@@ -210,8 +207,8 @@ impl<P: Platform> Library<P> {
                     rewritten: None,
                 };
                 self.land(&staged, &files, landed);
-                report.add_files(files);
-                return Ok(Landed::UpToDate);
+                report.merged = files.merged;
+                return Ok(SyncOutcome::UpToDate { report });
             }
 
             match self.write(&mutations, &root, on_progress).await {
@@ -238,26 +235,21 @@ impl<P: Platform> Library<P> {
                         rewritten: Some(outcome.rewritten()),
                     };
                     self.land(&staged, &files, landed);
-                    report.add_files(files);
+                    report.merged = files.merged;
                     report.not_found = outcome.not_found;
                     report.replaced_root = backup;
-                    report.recovered.extend(
-                        mutations
-                            .iter()
-                            .filter(|mutation| matches!(mutation.edit, Edit::Restore { .. }))
-                            .map(|mutation| mutation.id)
-                            .filter(|id| outcome.applied.contains(id)),
-                    );
-                    return Ok(Landed::Synced {
+                    return Ok(SyncOutcome::Synced {
                         sent: mutations.len(),
                         retries,
+                        passes: 1,
+                        report,
                     });
                 }
                 Err(error) if error.is_generation_conflict() => retries = retries.saturating_add(1),
                 Err(error) => return Err(SyncError::Account(error)),
             }
         }
-        Ok(Landed::Contended { retries })
+        Ok(SyncOutcome::Contended { retries, report })
     }
 
     /// send `mutations` in one write that replaces `root`
@@ -269,7 +261,7 @@ impl<P: Platform> Library<P> {
     ) -> Result<CommitOutcome, crate::Error<P::Error>> {
         let bodies = bodies_of(mutations).count();
         let body_bytes = body_bytes(mutations);
-        lock(&self.state).ledger.writes_over(root.generation);
+        let put_back = lock(&self.state).ledger.writes_over(root.generation);
         let answer = self
             .client
             .commit_reporting(mutations, root.generation, |sent, total| {
@@ -283,20 +275,42 @@ impl<P: Platform> Library<P> {
                 on_progress(SyncProgress::Sending(progress));
             })
             .await;
-        // a batch that applied nothing wrote no root, so it says nothing of an earlier write
-        if answer
-            .as_ref()
-            .is_ok_and(|outcome| !outcome.applied.is_empty())
-        {
-            lock(&self.state).ledger.heard();
+        let mut state = lock(&self.state);
+        let ledger = &mut state.ledger;
+        match &answer {
+            // a batch that applied nothing wrote no root, so it says nothing of an earlier write
+            Ok(outcome) if outcome.applied.is_empty() => ledger.unwritten(&put_back),
+            Ok(_) => ledger.unheard = None,
+            Err(error) if error.is_generation_conflict() => ledger.unwritten(&put_back),
+            Err(_) => {}
         }
+        drop(state);
         answer
+    }
+
+    /// keep the fields the merges of `files` found both sides changed for the report, saved
+    /// first if the files are `sent`
+    // once the account holds the merge, a merge made again finds no field that ours won
+    async fn report_overwritten(&self, files: &Settled, sent: bool) -> SyncResult<(), P> {
+        if files.overwritten.is_empty() {
+            return Ok(());
+        }
+        self.transition(|ledger| {
+            for fields in &files.overwritten {
+                ledger.overwrote(fields.clone());
+            }
+        });
+        if sent {
+            self.save().await.map_err(SyncError::Save)
+        } else {
+            Ok(())
+        }
     }
 
     /// whether the account is really at `root` and holds `account`, for edits it seems to hold
     /// already to be dropped, taking the generation it has then if it was asked
     // an answer from before a write that landed unheard can show what an edit since set back
-    async fn confirmed(&self, root: &mut RootInfo) -> SyncResult<bool, P> {
+    async fn confirmed(&self, root: &mut RootInfo, account: &Tree) -> SyncResult<bool, P> {
         let in_doubt = lock(&self.state)
             .ledger
             .may_predate_a_write(root.generation);
@@ -306,7 +320,7 @@ impl<P: Platform> Library<P> {
         match self.client.confirm(*root).await {
             Ok(now) if now.hash == root.hash => {
                 *root = now;
-                lock(&self.state).ledger.heard();
+                lock(&self.state).ledger.heard(account);
                 Ok(true)
             }
             // another call moved the account meanwhile
@@ -347,7 +361,7 @@ impl<P: Platform> Library<P> {
                 return Ok(Some(staged));
             }
             // a root that is confirmed is no longer in doubt, so this goes round once
-            if !self.confirmed(&mut fetched.root).await? {
+            if !self.confirmed(&mut fetched.root, &fetched.snapshot).await? {
                 return Ok(None);
             }
         }
@@ -357,15 +371,14 @@ impl<P: Platform> Library<P> {
     /// of what could not be read, or return `None` if its root must be confirmed first
     fn fold_in(&self, fetched: &Fetched, report: &mut SyncReport) -> Option<Staged> {
         let now = crate::now_millis();
-        let (tidied, staged) = self.transition_state(|state| {
+        let staged = self.transition_state(|state| {
             let open = state.open.documents();
-            let ledger = &mut state.ledger;
-            let tidied = ledger.fetched_holding(&fetched.root, &fetched.snapshot, now, &open)?;
-            Some((tidied, ledger.stage()))
+            let taken = state
+                .ledger
+                .fetched_holding(&fetched.root, &fetched.snapshot, now, &open);
+            taken.then(|| state.ledger.stage())
         })?;
         report.discovered = fetched.discovered;
-        report.lost_edits.extend(tidied.lost);
-        report.conflicts.extend(tidied.conflicts);
         // a template that lacks only its definition reads again once this sends it
         let mended = |id: &ItemId| fetched.undefined.contains(id) && staged.sends_definition(*id);
         let skipped = fetched.skipped.iter().copied();
@@ -662,18 +675,12 @@ impl<P: Platform> Library<P> {
     }
 
     /// give up the restores in a batch that cannot be made, and return whether there were any
-    async fn gave_up_restores(
-        &self,
-        mutations: &[Mutation],
-        report: &mut SyncReport,
-    ) -> SyncResult<bool, P> {
+    async fn gave_up_restores(&self, mutations: &[Mutation]) -> SyncResult<bool, P> {
         let unrestorable = self.check_restores(mutations).await?;
         if unrestorable.is_empty() {
             Ok(false)
         } else {
-            let given_up = self.transition(|ledger| ledger.unrestorable(&unrestorable));
-            report.lost_edits.extend(given_up.lost);
-            report.conflicts.extend(given_up.conflicts);
+            self.transition(|ledger| ledger.unrestorable(&unrestorable));
             Ok(true)
         }
     }
@@ -805,28 +812,6 @@ fn unread(
         }
     }
     (snapshot, reading)
-}
-
-/// how a pass ended
-enum Landed {
-    UpToDate,
-    Synced { sent: usize, retries: u32 },
-    Contended { retries: u32 },
-}
-
-impl Landed {
-    const fn with(self, report: SyncReport) -> SyncOutcome {
-        match self {
-            Self::UpToDate => SyncOutcome::UpToDate { report },
-            Self::Synced { sent, retries } => SyncOutcome::Synced {
-                sent,
-                retries,
-                passes: 1,
-                report,
-            },
-            Self::Contended { retries } => SyncOutcome::Contended { retries, report },
-        }
-    }
 }
 
 /// a `.content` read as bytes, parsed, a document's without `fileType` of kind `listed`

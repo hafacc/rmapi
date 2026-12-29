@@ -2,14 +2,19 @@
 
 use super::change::ItemEdit;
 use super::document::{ConflictReason, EditableFile};
-use super::files::Settled;
-use super::ledger::{FileResult, RootBackup};
+use super::ledger::RootBackup;
+use super::saved;
 use crate::entities::{FileHash, ItemId, Parent};
 use crate::files::Overwritten;
+use serde::{Deserialize, Serialize};
 
 /// what a sync found besides its outcome
 ///
-/// Every [`SyncOutcome`](super::SyncOutcome) carries one.
+/// Every [`SyncOutcome`](super::SyncOutcome) carries one. The lost edits, conflicts,
+/// overwritten fields and recovered items are kept, and saved with the library, until a sync
+/// that succeeds returns them, so none is missed when a sync fails, its future is dropped or
+/// the program quits. One can be reported a second time, if the program quits after a sync
+/// returned it and before the next [`save`](super::Library::save).
 ///
 /// # Examples
 ///
@@ -84,15 +89,15 @@ impl SyncReport {
     }
 
     /// `.content` or `.template` fields that this device and the account changed to different
-    /// values, with the `.template` fields whose edits a
-    /// [`put_definition`](super::Template::put_definition) since the last report found
+    /// values, found by the sync or by an edit since the last report, with the `.template`
+    /// fields whose edits a [`put_definition`](super::Template::put_definition) found
     /// overwritten
     #[must_use]
     pub fn overwritten(&self) -> &[OverwrittenFields] {
         &self.overwritten
     }
 
-    /// items another device purged that this sync put back because they had local edits;
+    /// items another device purged that were put back because they had local edits;
     /// one whose folder is gone too is [stray](super::Top::Stray)
     #[must_use]
     pub fn recovered(&self) -> &[ItemId] {
@@ -112,33 +117,43 @@ impl SyncReport {
         self.recovered.extend(later.recovered);
     }
 
-    /// the part of this report no later sync would find again
-    pub(crate) fn losses(self) -> Self {
-        Self {
-            lost_edits: self.lost_edits,
-            conflicts: self.conflicts,
-            overwritten: self.overwritten,
-            recovered: self.recovered,
-            ..Self::default()
-        }
+    /// add what the library held to report
+    pub(crate) fn add_unreported(&mut self, unreported: Unreported) {
+        self.lost_edits.extend(unreported.lost_edits);
+        self.conflicts.extend(unreported.conflicts);
+        self.overwritten.extend(unreported.overwritten);
+        self.recovered.extend(unreported.recovered);
+    }
+}
+
+/// what no later sync would find again, held by the ledger until a report lists it
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub(crate) struct Unreported {
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "saved")]
+    pub(crate) lost_edits: Vec<LostEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "saved")]
+    pub(crate) conflicts: Vec<FileConflict>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "saved")]
+    pub(crate) overwritten: Vec<OverwrittenFields>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recovered: Vec<ItemId>,
+}
+
+impl Unreported {
+    /// whether there is nothing to report
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.lost_edits.is_empty()
+            && self.conflicts.is_empty()
+            && self.overwritten.is_empty()
+            && self.recovered.is_empty()
     }
 
-    /// add what a sync that landed did with the document files
-    pub(crate) fn add_files(&mut self, files: Settled) {
-        self.merged = files.merged;
-        // after the fields a put found overwritten
-        self.overwritten.extend(files.overwritten);
-        self.conflicts.extend(files.outcomes.into_iter().filter_map(
-            |outcome| match outcome.result {
-                FileResult::Kept(reason) => Some(FileConflict {
-                    id: outcome.id,
-                    file: outcome.file,
-                    reason,
-                    hash: outcome.anchor,
-                }),
-                FileResult::Landed | FileResult::Dropped => None,
-            },
-        ));
+    /// add fields both sides changed, each once, as a merge made again finds the same ones
+    pub(crate) fn overwrote(&mut self, OverwrittenFields { id, fields }: OverwrittenFields) {
+        match self.overwritten.iter_mut().find(|held| held.id == id) {
+            Some(held) => held.fields.absorb(fields),
+            None => self.overwritten.push(OverwrittenFields { id, fields }),
+        }
     }
 }
 
@@ -193,7 +208,7 @@ impl FileConflict {
         &self.reason
     }
 
-    /// the hash of the local copy the edits apply to
+    /// a hash that names the edits kept, as two conflicts can be of one file
     #[must_use]
     pub const fn hash(&self) -> FileHash {
         self.hash
@@ -268,7 +283,7 @@ impl LostEdit {
 }
 
 /// why a queued edit was given up, with the edit that overruled it
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Lost {
     Overruled(ItemEdit),
     Purged,

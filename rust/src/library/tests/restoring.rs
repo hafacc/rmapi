@@ -396,6 +396,30 @@ async fn a_purge_after_an_unheard_restore_stands_past_a_stale_root() {
 }
 
 #[tokio::test]
+async fn an_item_put_back_by_an_unheard_write_is_reported_once() {
+    for restarted in [false, true] {
+        let cloud = FakeCloud::default();
+        let (mut library, _) = put_back_unheard(&cloud).await;
+        if restarted {
+            library = reopen(
+                &cloud,
+                MemoryStore::new(),
+                &saved_now(&library),
+                &LibraryOptions::default(),
+                this_install(),
+            );
+        }
+        let outcome = synced(&library).await;
+        assert_eq!(
+            outcome.report().recovered,
+            vec![id("doc")],
+            "restarted: {restarted}"
+        );
+        assert_eq!(synced(&library).await.report().recovered, []);
+    }
+}
+
+#[tokio::test]
 async fn a_restore_under_way_survives_a_restart() {
     let cloud = FakeCloud::default();
     insert_document(&cloud, "doc", Parent::Root);

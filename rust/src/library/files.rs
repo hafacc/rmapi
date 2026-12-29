@@ -469,6 +469,43 @@ impl Found {
     }
 }
 
+/// the edits a file is shown with, to anchor before another edit
+pub(crate) struct Anchor {
+    pub(crate) edits: FileEdits,
+    /// the fields that merging them with the account's copy found both sides changed, which
+    /// no later merge finds
+    clashes: Vec<String>,
+}
+
+impl Anchor {
+    /// `edits` that took in no copy they clash with
+    const fn new(edits: FileEdits) -> Self {
+        Self {
+            edits,
+            clashes: Vec::new(),
+        }
+    }
+
+    /// make these the edits of `file` in `ledger`, with the fields that clashed to report
+    pub(crate) fn anchor(mut self, ledger: &mut Ledger, id: ItemId, file: EditableFile) {
+        ledger.anchor(Pending {
+            id,
+            file,
+            edits: self.edits,
+        });
+        if file == EditableFile::Template {
+            // the item's name decides the definition's, and a lost rename is reported as such
+            self.clashes.retain(|field| field != "name");
+        }
+        if !self.clashes.is_empty() {
+            ledger.overwrote(OverwrittenFields {
+                id,
+                fields: crate::files::Overwritten::new(self.clashes),
+            });
+        }
+    }
+}
+
 /// what a sync sends for the document files with edits, and the outcome of each
 #[derive(Default)]
 pub(crate) struct Settled {
@@ -867,7 +904,7 @@ impl<P: Platform> Library<P> {
         &self,
         found: &Found,
         theirs: Option<(FileHash, Bytes)>,
-    ) -> CopyResult<(Option<FileEdits>, Option<K::Value>), P> {
+    ) -> CopyResult<(Option<Anchor>, Option<K::Value>), P> {
         let Some(edits) = &found.edits else {
             let Some((hash, bytes)) = theirs else {
                 return Ok((None, None));
@@ -890,7 +927,7 @@ impl<P: Platform> Library<P> {
                 sent: Vec::new(),
                 list: 0,
             };
-            return Ok((Some(edits), Some(value)));
+            return Ok((Some(Anchor::new(edits)), Some(value)));
         };
         if let Some((hash, _)) = &theirs
             && Some(*hash) != edits.merged_with
@@ -902,7 +939,8 @@ impl<P: Platform> Library<P> {
                 && self.holds(kept.0).await?
             {
                 let (anchor, merged) = *kept;
-                return Ok((Some(edits.merged(anchor, *hash)), Some(merged)));
+                let anchor = Anchor::new(edits.merged(anchor, *hash));
+                return Ok((Some(anchor), Some(merged)));
             }
         }
         let unmerged = async || Ok((None, Some(self.ours::<K>(edits, self.stamps.uuid()).await?)));
@@ -917,12 +955,17 @@ impl<P: Platform> Library<P> {
                 return unmerged().await;
             };
             self.remember_merge::<K>(edits, hash, (anchor, &merged));
-            return Ok((Some(edits.merged(anchor, hash)), Some(merged)));
+            let anchor = Anchor::new(edits.merged(anchor, hash));
+            return Ok((Some(anchor), Some(merged)));
         }
         let ours = self.ours::<K>(edits, self.stamps.uuid()).await?;
         let theirs = K::read(&bytes, hash)?;
         // without the last merged copy they do not merge, and the sync reports it
-        let Ok(Merging { value, points, .. }) = self
+        let Ok(Merging {
+            value,
+            points,
+            clashes,
+        }) = self
             .merged_onto::<K>(edits, &ours, theirs, found.theirs_at)
             .await?
         else {
@@ -942,7 +985,11 @@ impl<P: Platform> Library<P> {
                 changed_at,
             });
         }
-        Ok((Some(merged), Some(value)))
+        let anchor = Anchor {
+            edits: merged,
+            clashes,
+        };
+        Ok((Some(anchor), Some(value)))
     }
 
     /// keep the merge of `edits` with the account's copy `theirs` for the next read
@@ -1344,12 +1391,8 @@ impl<P: Platform> Library<P> {
             // a merged anchor is read back from its bytes, which `value` was not; an anchor
             // that is the account's copy as found is what those bytes read as
             let replays = anchored.is_none() || found.edits.is_none();
-            if let Some(edits) = anchored {
-                ledger.anchor(Pending {
-                    id: *id,
-                    file,
-                    edits,
-                });
+            if let Some(anchored) = anchored {
+                anchored.anchor(ledger, *id, file);
             }
             ledger.file_edit(*id, file, Logged { op, stamp });
             ledger.show_edited(*id, value.clone());
@@ -1374,7 +1417,7 @@ impl<P: Platform> Library<P> {
         &self,
         id: &ItemId,
         item: &Item,
-    ) -> ContentResult<(Option<FileEdits>, HashedContent), P> {
+    ) -> ContentResult<(Option<Anchor>, HashedContent), P> {
         // a folder without tags may have no `.content`
         if !item.is_folder() {
             return Err(ContentError::WrongContent {
@@ -1395,7 +1438,7 @@ impl<P: Platform> Library<P> {
             sent: Vec::new(),
             list: 0,
         };
-        Ok((Some(edits), empty))
+        Ok((Some(Anchor::new(edits)), empty))
     }
 
     /// add a tag to a document or folder, and return the tree that first shows it
@@ -1656,7 +1699,8 @@ impl<P: Platform> Library<P> {
                 return Err(DefinitionError::NotHeld(id));
             };
             current.named_as_read(&name.value);
-            let edits = anchored.as_ref().or(found.edits.as_ref());
+            let merged = anchored.as_ref().map(|anchored| &anchored.edits);
+            let edits = merged.or(found.edits.as_ref());
             let (floor, dates) = definition_dates(found.theirs_at, edits, &name);
             let mut current = current.dated(floor, dates);
             let now = crate::now_millis();
@@ -1664,8 +1708,8 @@ impl<P: Platform> Library<P> {
             let (kept, overwritten) = definition.still_applying(&current, now);
             let ledger = &mut state.ledger;
             // with nothing to queue, the account's copy needs no anchor
-            if let Some(edits) = anchored.filter(|_| !kept.is_empty()) {
-                ledger.anchor(Pending { id, file, edits });
+            if let Some(anchored) = anchored.filter(|_| !kept.is_empty()) {
+                anchored.anchor(ledger, id, file);
             }
             for (at, change) in kept {
                 current.apply_change(&change);
@@ -1801,13 +1845,10 @@ impl<P: Platform> Library<P> {
     ) -> Result<Bytes, ConflictError<P::Error>> {
         let edits = {
             let state = lock(&self.state);
-            let kept = state.ledger.kept.iter().find(|kept| {
-                kept.id == conflict.id
-                    && kept.file == conflict.file
-                    && kept.edits.anchor == conflict.hash
-            });
-            kept.map(|kept| kept.edits.clone())
-                .ok_or(ConflictError::Copy(CopyError::Unavailable(conflict.hash)))?
+            let kept = state.ledger.kept_as(conflict);
+            kept.and_then(|at| state.ledger.kept.get(at))
+                .map(|kept| kept.edits.clone())
+                .ok_or(ConflictError::Discarded)?
         };
         let uuid = self.stamps.uuid();
         let bytes = match &conflict.file {
@@ -1824,9 +1865,7 @@ impl<P: Platform> Library<P> {
 
     /// discard a conflict's local copy and return whether it was still kept
     pub(crate) fn discard_conflict(&self, conflict: &FileConflict) -> bool {
-        let found = lock(&self.state)
-            .ledger
-            .discard(&conflict.id, conflict.file, conflict.hash);
+        let found = lock(&self.state).ledger.discard(conflict);
         self.announce();
         found
     }
@@ -1862,8 +1901,8 @@ impl<R: LibraryRef> Conflict<R> {
     /// the bytes of the file the local edits make
     ///
     /// # Errors
-    /// [`ConflictError::Copy`] if the local copy was discarded or cannot be read, and
-    /// [`ConflictError::Store`] if the store fails.
+    /// [`ConflictError::Discarded`] if the conflict was discarded, [`ConflictError::Copy`] if the
+    /// local copy cannot be read, and [`ConflictError::Store`] if the store fails.
     pub async fn bytes(&self) -> Result<Bytes, ConflictError<<R::Platform as Platform>::Error>> {
         self.library.library().conflict_bytes(&self.kept).await
     }
@@ -2028,7 +2067,6 @@ impl<P: Platform> Library<P> {
         let outcome = |result| FileOutcome {
             id: *id,
             file: *file,
-            anchor: edits.anchor,
             list: edits.list,
             cut: edits.ops.len(),
             result,

@@ -1,8 +1,9 @@
 //! how a snapshot or log entry holds the library's public values
 
+use super::change::ItemEdit;
 use super::document::{ConflictReason, ContentConflict, CopyError, EditableFile};
 use super::ledger::RootBackup;
-use super::report::OverwrittenFields;
+use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
 use crate::auth::AccountId;
 use crate::crdt::AuthorError;
 use crate::entities::{BodyKind, FileHash, ItemFile, ItemId, PageId};
@@ -334,6 +335,24 @@ enum ConflictReasonSaved {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(remote = "FileConflict", rename = "FileConflict")]
+struct FileConflictSaved {
+    id: ItemId,
+    #[serde(with = "EditableFileSaved")]
+    file: EditableFile,
+    #[serde(with = "ConflictReasonSaved")]
+    reason: ConflictReason,
+    hash: FileHash,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "LostEdit", rename = "LostEdit")]
+struct LostEditSaved {
+    edit: ItemEdit,
+    lost: Lost,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(remote = "BodyKind", rename = "BodyKind", rename_all = "lowercase")]
 enum BodyKindSaved {
     Pdf,
@@ -392,6 +411,8 @@ struct ItemFileSaved {
 saved_as!(ItemFile, ItemFileSaved);
 saved_as!(ConflictReason, ConflictReasonSaved);
 saved_as!(OverwrittenFields, OverwrittenFieldsSaved);
+saved_as!(FileConflict, FileConflictSaved);
+saved_as!(LostEdit, LostEditSaved);
 saved_as!(EditableFile, EditableFileSaved);
 saved_as!(RootBackup, RootBackupSaved);
 saved_as!(Generation, GenerationSaved);
