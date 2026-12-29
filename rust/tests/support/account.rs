@@ -302,6 +302,11 @@ impl Store for CountedStore {
         self.counts.store_calls.fetch_add(1, Ordering::SeqCst);
         self.held.retain(keep).await
     }
+
+    async fn clear(&self) -> Result<(), Unreachable> {
+        self.counts.store_calls.fetch_add(1, Ordering::SeqCst);
+        self.held.clear().await
+    }
 }
 
 impl AccountEnv {

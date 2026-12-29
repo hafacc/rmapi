@@ -973,6 +973,10 @@ mod tests {
         async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
             self.blobs.retain(keep).await
         }
+
+        async fn clear(&self) -> Result<(), Unreachable> {
+            self.blobs.clear().await
+        }
     }
 
     #[tokio::test]

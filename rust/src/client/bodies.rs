@@ -46,7 +46,8 @@ impl<P: Platform> Client<P> {
     /// [`store_body`](Self::store_body), giving `on_progress` each [`DownloadProgress`] as
     /// the body arrives
     ///
-    /// Dropping the future stops the download where it is, and stores nothing.
+    /// Dropping the future, or signing out the library loaded into the client, stops the
+    /// download where it is and stores nothing.
     ///
     /// # Errors
     /// As for [`store_body`](Self::store_body).

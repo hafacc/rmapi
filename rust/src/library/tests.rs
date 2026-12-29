@@ -2205,6 +2205,33 @@ async fn files_read_through_the_client_write_nothing_after_signing_out() {
 }
 
 #[tokio::test]
+async fn a_download_in_flight_at_sign_out_stores_nothing() {
+    let cloud = FakeCloud::default();
+    let listed = cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
+    let blobs = MemoryStore::new();
+    let library = reopen(
+        &cloud,
+        &blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    let client = std::sync::Arc::clone(library.client());
+    let document: crate::DocumentRef = crate::ItemRef::assume(id("doc"), listed);
+    let body = crate::FileHash::of(b"pdf");
+    cloud.stall_reads_of(body);
+
+    let signing_out = async {
+        library.sign_out().await.unwrap();
+        cloud.let_go(body);
+    };
+    let (stored, ()) = tokio::join!(client.store_body(document, None), signing_out);
+    assert!(blobs.is_empty());
+    assert!(stored.unwrap_err().is_unauthorized());
+}
+
+#[tokio::test]
 async fn a_read_in_flight_at_sign_out_is_not_kept_for_later_reads() {
     let cloud = FakeCloud::default();
     let listed = cloud.insert_document(id("doc").text().as_str(), "a book", b"pdf");
@@ -3809,6 +3836,10 @@ impl Store for Counted {
         keep: &std::collections::HashSet<crate::FileHash>,
     ) -> Result<(), Unreachable> {
         self.blobs.retain(keep).await
+    }
+
+    async fn clear(&self) -> Result<(), Unreachable> {
+        self.blobs.clear().await
     }
 }
 
