@@ -15,6 +15,8 @@ use rmapi::files::page::blocks::{
 use rmapi::files::page::blocks::{BlocksPage, Stroke};
 use rmapi::files::page::blocks::{PackedPoint, Points};
 use rmapi::files::page::{Color, Pen};
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 #[derive(Debug, Arbitrary)]
 struct Id(u8, u8);

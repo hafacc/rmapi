@@ -7,6 +7,8 @@ use libfuzzer_sys::fuzz_target;
 use rmapi::files::page::Page;
 use rmapi::files::page::blocks::BlocksPage;
 use rmapi::files::page::blocks::NodeItem;
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 fuzz_target!(|data: &[u8]| {
     let Ok(page) = Page::read(data) else {

@@ -66,6 +66,8 @@ jobs:
         restore-keys: fuzz-corpus-
     - name: Fuzz every target from the committed seeds
       run: fuzz/run.sh all "${{ inputs.fuzz_seconds || '300' }}"
+      env:
+        FUZZ_TARGET: x86_64-unknown-linux-gnu
     - name: Keep what crashed
       if: failure()
       uses: actions/upload-artifact@v7

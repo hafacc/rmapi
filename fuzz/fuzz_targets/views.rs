@@ -8,6 +8,8 @@ use libfuzzer_sys::fuzz_target;
 use rmapi::files::page::{At, Page, PageChange, PageChanges, PageVersion};
 use rmapi::views::page::{StepView, TextView};
 use rmapi::views::{items, library, page, strokes};
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 const INSTALL: &str = "5c3d2e1f-0a9b-4c8d-9e7f-6a5b4c3d2e1f";
 

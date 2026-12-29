@@ -8,6 +8,8 @@ use rmapi::files::page::blocks::CrdtId;
 use rmapi::files::page::blocks::{BlocksPage, Stroke};
 use rmapi::files::page::blocks::{PackedPoint, Points};
 use rmapi::files::page::{At, Color, Page, Pen, Slot};
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 const INSTALL: &str = "5c3d2e1f-0a9b-4c8d-9e7f-6a5b4c3d2e1f";
 

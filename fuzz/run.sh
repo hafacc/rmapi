@@ -7,6 +7,9 @@
 #
 # The working corpus grows in fuzz/corpus/<target>, which is never committed: it holds
 # inputs derived from the private pages.
+#
+# FUZZ_TARGET names the target triple to build for. Without it cargo-fuzz takes the one it was
+# built for itself, which is musl for a prebuilt Linux binary, where the sanitizer cannot link.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -63,7 +66,8 @@ run() {
   private_seeds "$target" "$corpus"
   local dirs=("$corpus")
   [ -d "$seeds" ] && dirs+=("$seeds")
-  (cd "$here" && cargo +nightly fuzz run "$target" "${dirs[@]}" -- \
+  (cd "$here" && cargo +nightly fuzz run ${FUZZ_TARGET:+--target "$FUZZ_TARGET"} \
+    "$target" "${dirs[@]}" -- \
     -max_total_time="$seconds" -timeout=10 -rss_limit_mb=4096 -print_final_stats=1)
 }
 
