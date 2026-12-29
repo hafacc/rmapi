@@ -31,9 +31,9 @@ no code, is published by hand first, and `rust-cut` publishes every real version
 | `rmapi-rs` | `rust-cut`, with the bump | bumps `rust/Cargo.toml`, dates the changelog's Unreleased section, tags `rmapi-rs-v<version>`, then `rust-release` publishes to crates.io |
 
 A breaking release of `rmapi-rs` also renames the two symbols `define_platform!` defines,
-`__rmapi_v0_now_millis` and `__rmapi_v0_fill_random` in `rust/src/link.rs`, to the new
-major version (`v1` for 1.0, then `v2`), so two majors linked into one program each find
-their own.
+`__rmapi_v0_2_now_millis` and `__rmapi_v0_2_fill_random` in `rust/src/link.rs`, to the new
+version as Cargo compares them (`v0_3` for 0.3, `v1` for 1.0), so two releases Cargo takes
+as incompatible each find their own when linked into one program.
 
 `build.yml` runs on a push to `main` and on a pull request, and builds only the packages
 the change reads, which `.github/changed.sh` picks. Each cut workflow runs its package's

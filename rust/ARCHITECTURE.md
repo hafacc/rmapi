@@ -11,9 +11,9 @@ The host supplies http, hashing, a blob store, a store for a library's saved sta
 websocket and a timer through the `Platform` trait.
 The time and random bytes come from `now_millis` and `fill_random`: the system's with the
 `default-platform` feature, or the functions a program gives `define_platform!`, found at
-link time under the symbols `__rmapi_v0_now_millis` and `__rmapi_v0_fill_random`. The `v0`
-is the crate's major version, bumped with each breaking release so two majors in one
-program cannot take each other's.
+link time under the symbols `__rmapi_v0_2_now_millis` and `__rmapi_v0_2_fill_random`. The
+`v0_2` names the releases Cargo takes as compatible, `v0_3` for 0.3 and `v1` for 1, and
+changes with each breaking release so two of them in one program cannot take each other's.
 The rest is async Rust with no runtime of its own.
 It has three parts above the protocol.
 
