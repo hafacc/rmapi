@@ -3,7 +3,7 @@
 use super::codes::Color;
 use super::editable::{At, EncodedStroke, Page, PointBytes, StrokePoint};
 use super::error::LayerError;
-use super::model::{Bounds, Slot, Slots, encode_points};
+use super::model::{Bounds, Shift, Slot, Slots, encode_points};
 use super::v6::{CrdtId, Rectangle, Stroke, WireHighlight};
 use crate::entities::InstallId;
 use std::borrow::Borrow;
@@ -318,6 +318,8 @@ pub struct HighlightRef<'page> {
     pub(crate) handle: Slot,
     pub(crate) id: DrawnId,
     pub(crate) highlight: &'page Highlight,
+    /// how far from their stored places its rectangles are
+    pub(crate) shift: Shift,
 }
 
 impl<'page> HighlightRef<'page> {
@@ -341,14 +343,54 @@ impl<'page> HighlightRef<'page> {
         self.id
     }
 
-    /// the highlight
+    /// the highlighted text
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "const would promise that the handle stays a plain borrow of its page"
-    )]
-    pub fn highlight(&self) -> &'page Highlight {
+    pub fn text(&self) -> &'page str {
+        &self.highlight.text
+    }
+
+    /// the offset into the underlying text, if any
+    #[must_use]
+    pub const fn start(&self) -> Option<u32> {
+        self.highlight.start
+    }
+
+    /// the length, if any
+    #[must_use]
+    pub const fn length(&self) -> Option<u32> {
+        self.highlight.length
+    }
+
+    /// the color
+    #[must_use]
+    pub const fn color(&self) -> Color {
+        self.highlight.color
+    }
+
+    /// the color as `0xAARRGGBB`, if any
+    #[must_use]
+    pub const fn color_rgba(&self) -> Option<u32> {
+        self.highlight.color_rgba
+    }
+
+    /// the highlight's rectangles, where the tablet shows them
+    pub fn rectangles(
+        &self,
+    ) -> impl ExactSizeIterator<Item = Rectangle> + DoubleEndedIterator + use<'page> {
+        let shift = self.shift;
         self.highlight
+            .rectangles
+            .iter()
+            .map(move |rectangle| shift.rectangle(*rectangle))
+    }
+
+    /// a copy to change or to add to a page
+    #[must_use]
+    pub fn to_highlight(&self) -> Highlight {
+        Highlight {
+            rectangles: self.rectangles().collect(),
+            ..self.highlight.clone()
+        }
     }
 }
 
@@ -501,6 +543,9 @@ impl<'page> LayerMut<'page> {
 
     /// draw a copy of a stroke read from a page's blocks, under new ids
     ///
+    /// Its points are taken as places on the page. A block of a group anchored to the typed
+    /// text stores them from there, so copy such a stroke as [`StrokeRef::stroke`] gives it.
+    ///
     /// # Errors
     /// As for [`add_stroke`](Self::add_stroke).
     pub fn add_stroke_from(&mut self, at: At, stroke: &Stroke) -> Result<Slot, LayerError> {
@@ -529,6 +574,10 @@ impl<'page> LayerMut<'page> {
     }
 
     /// add a highlight
+    ///
+    /// Its rectangles are taken as places on the page. A block of a group anchored to the typed
+    /// text stores them from there, so copy such a highlight as [`HighlightRef::to_highlight`]
+    /// gives it.
     ///
     /// # Errors
     /// As for [`add_stroke`](Self::add_stroke).

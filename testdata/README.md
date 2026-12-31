@@ -11,7 +11,7 @@ There are two tiers.
 Small files, hand-made or synthetic, each built to cover a named case. Every file is
 listed below with what it covers; a file without an entry here is a mistake.
 
-The `.rm` fixtures are assembled field by field in `rust/src/files/page/tests/`, which
+The `.rm` fixtures but `anchors-*.rm` are assembled field by field in `rust/src/files/page/tests/`, which
 checks each file against its builder. The tests need the `page` feature, which is on by
 default, and `RMAPI_WRITE_FIXTURES=1 cargo test` rewrites the files that changed.
 
@@ -42,6 +42,7 @@ default, and `RMAPI_WRITE_FIXTURES=1 cargo test` rewrites the files that changed
 | `rm/merge-compacted-run-{ours,theirs}.rm` | a pair that merges: strokes 1:15–1:17 erased and compacted into one run on one side and drawn on the other; the merge is the compacted side, byte for byte |
 | `rm/merge-text-{ours,theirs}.rm` | a pair that merges: typed text `helo!` on one side, and on the other `hlo` with the `e` erased (its run split in three) and an `a` by author 2 in its place; the merge reads `halo!` |
 | `rm/nested-group.rm` | two layers, the first holding stroke 1:63 and an anchored group, as the tablet makes for strokes anchored to text; the group holds 1:60 shown and 1:61 erased |
+| `rm/anchors-{headings,lists,widths-plain,widths-headings,erased,no-text,kinds}.rm` | pages of filler text in every paragraph style, each with short upright lines in groups anchored to its characters, made for the tablet's desktop app to export: wrapped lines, every printable ASCII character, erased characters and lines, both special ids with and without text, two thresholds and origins, a kind 1 anchor and a group in a group. `rust/src/files/page/tests/measured.rs` holds where the app drew each line of text and each group |
 | `rm/typed-styles.rm` | typed text shaped like a page typed on a tablet: an erased first item, three runs each after the last character of the one before, and three paragraph styles listed highest character first; it merges with itself to its own bytes |
 | `rm/typed-width.rm` | a page shaped like one typed on today's Paper Pro and then set to the medium width: scene info with the page size three times (whole numbers, fractions, and fractions with a stamp), the unidentified rectangle and the width setting stamped 1:27, and typed text 936 wide with that width stamped 1:28 |
 | `rm/tablet-formats.rm` | typed text ` bold and italic.` with the runs a tablet wrote for it, in the file's order: for each word the code that starts the format between the first letter and the character before it, the first letter, the other letters between it and the code that ends the format, then that code; an erased character sits before `and` |

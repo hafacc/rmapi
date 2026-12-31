@@ -104,8 +104,10 @@
 //!  64  id   the stroke's own id
 //! ```
 //!
-//! Points are the bytes the page's file holds, untouched. Encoding 2 is fourteen bytes a
-//! point: `f32` x, `f32` y, `u16` speed, `u16` width, `u8` direction, `u8` pressure.
+//! Points are the bytes the page's file holds, but for the x and y of those in a group anchored
+//! to the typed text, which are where the tablet shows them, as bounds and rectangles are.
+//! Encoding 2 is fourteen bytes a point: `f32` x, `f32` y, `u16` speed, `u16` width, `u8`
+//! direction, `u8` pressure.
 //! Encoding 1 is twenty-four: `f32` x, y, speed, direction, width, pressure.
 //!
 //! A highlight:
@@ -521,7 +523,7 @@ fn put_stroke(writer: &mut Writer, live: &Page, slot: Slot) {
     } else {
         writer.align();
         let points = writer.tail_offset();
-        writer.tail.raw(stroke.points.as_bytes());
+        writer.tail.points(stroke.points);
         (stroke.points.len(), points)
     };
     let out = &mut writer.fixed;
@@ -565,34 +567,34 @@ fn put_highlight(writer: &mut Writer, live: &Page, slot: Slot) {
         out.zeros(HIGHLIGHT.saturating_sub(25));
         return;
     };
-    let highlight = placed.highlight();
-    let text = writer.text(Some(&highlight.text));
+    let text = writer.text(Some(placed.text()));
     writer.align();
     let rectangles = writer.tail_offset();
-    for rectangle in &highlight.rectangles {
+    let count = placed.rectangles().len();
+    for rectangle in placed.rectangles() {
         writer.tail.f64(rectangle.x);
         writer.tail.f64(rectangle.y);
         writer.tail.f64(rectangle.width);
         writer.tail.f64(rectangle.height);
     }
     let out = &mut writer.fixed;
-    out.u32(highlight.color.code());
-    out.u32(highlight.color_rgba.unwrap_or_default());
-    out.u32(highlight.start.unwrap_or_default());
-    out.u32(highlight.length.unwrap_or_default());
+    out.u32(placed.color().code());
+    out.u32(placed.color_rgba().unwrap_or_default());
+    out.u32(placed.start().unwrap_or_default());
+    out.u32(placed.length().unwrap_or_default());
     let mut flags = 0;
-    if highlight.color_rgba.is_some() {
+    if placed.color_rgba().is_some() {
         flags |= HIGHLIGHT_HAS_RGBA;
     }
-    if highlight.start.is_some() {
+    if placed.start().is_some() {
         flags |= HIGHLIGHT_HAS_START;
     }
-    if highlight.length.is_some() {
+    if placed.length().is_some() {
         flags |= HIGHLIGHT_HAS_LENGTH;
     }
     out.u8(flags);
     out.zeros(3);
-    out.index(highlight.rectangles.len());
+    out.index(count);
     out.text(text);
     out.u32(rectangles);
     out.u32(0);
@@ -633,7 +635,7 @@ pub fn encode(page: &Page, since: Option<PageVersion>) -> Vec<u8> {
         .iter()
         .filter_map(|slot| page.stroke(*slot))
         .fold(0usize, |room, stroke| {
-            room.saturating_add(stroke.stroke().points.as_bytes().len())
+            room.saturating_add(stroke.stroke().points.stored().len())
                 .saturating_add(8)
         });
     writer.reserve_tail(points);

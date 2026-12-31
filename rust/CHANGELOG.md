@@ -65,6 +65,26 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   `Notifications::next` gives it after every socket it opens, the first included, where it
   gave none for the first. An app that read the account before its first `next` can drop that
   read and read at each notification alone, which also catches a sync made between the two.
+- **Breaking:** `PointBytes` is a struct of private fields rather than an enum, and
+  `HighlightRef` gives a highlight's parts rather than a `Highlight`, so that both can say where
+  the tablet shows ink that moves with the typed text. Make points with `PointBytes::packed` or
+  `float`, and read them with `points`, `encoding` and `write_to`, which appends their bytes to
+  a buffer:
+
+  ```rust
+  // before
+  let points = PointBytes::Packed(&points); // points: [[u8; 14]; N]
+  let bytes = stroke.points.as_bytes().to_vec();
+  let highlight = page.highlight(slot).unwrap().highlight().clone();
+  let text = &page.highlight(slot).unwrap().highlight().text;
+
+  // now
+  let points = PointBytes::packed(points.as_flattened()).unwrap();
+  let mut bytes = Vec::new();
+  stroke.points.write_to(&mut bytes);
+  let highlight = page.highlight(slot).unwrap().to_highlight();
+  let text = page.highlight(slot).unwrap().text();
+  ```
 - **Breaking:** a notification frame that cannot be read no longer ends the stream with
   `Error::Validation`. It may be of a sync, so `Notifications::next` gives
   `Notification::MaybeMissed` for it and keeps the socket open. `ValidationErrorKind` loses
@@ -118,6 +138,17 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ### Fixed
 
+- Ink moved or pasted on a page with typed text is read where the tablet shows it. A tablet
+  stores it in a group from the start of a line of the text, and every reading of a page gave
+  the stored places, so it was drawn elsewhere: `StrokeRef`, `HighlightRef`, `PageHighlight`,
+  `Page::content_bounds` and `geometry`, the `views` buffers and the `rmapi` command line's
+  render. Editing the text above it moves it, and `Page::changes_since` gives its group again
+  with `PageChange::NodeReset`. The files themselves are read and written as before.
+- `At::After` an item of a group in the layer puts the new item in the group, where it failed
+  with `LayerError::SlotNotFound`.
+- `Page::content_bounds` counts typed text as the tablet breaks it into lines and at the heights
+  it gives them, where it took it to need more and taller ones, and counts a text box whose
+  place is not finite as one at 0.
 - A new stroke, highlight, layer or character on a page with ink anchored to the first or last
   line of its typed text takes the id after the page's highest. It took one past 2^48, as the
   mark an anchor names such a line by was counted as an id.

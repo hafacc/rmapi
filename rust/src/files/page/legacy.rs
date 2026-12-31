@@ -299,7 +299,7 @@ impl HeldLegacy {
                 color_rgba: None,
                 thickness_scale: f64::from(held.width),
                 starting_length: 0.0,
-                points: PointBytes::Float(points),
+                points: PointBytes::of(PointEncoding::Float, points.as_flattened()),
             },
             bounds: held.bounds,
         })

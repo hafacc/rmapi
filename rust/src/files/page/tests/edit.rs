@@ -629,8 +629,12 @@ fn a_batch_of_strokes_that_does_not_fit_draws_none() {
     ));
     let mut scene = Page::read(&page(&blocks)).unwrap();
     let before = scene.to_bytes();
-    let points = [[0u8; 14]];
-    let drawn = EncodedStroke::new(Pen::Fineliner, Color::Black, PointBytes::Packed(&points));
+    let points = [0u8; 14];
+    let drawn = EncodedStroke::new(
+        Pen::Fineliner,
+        Color::Black,
+        PointBytes::packed(&points).unwrap(),
+    );
     {
         let mut edit = scene.edit_as(InstallId::parse(OURS).unwrap()).unwrap();
         let mut layer = edit.drawing_layer().unwrap();

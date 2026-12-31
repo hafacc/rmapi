@@ -162,6 +162,7 @@ Each module has its own errors.
 | `src/files/page/editable.rs` | `Page`, an editable version 6 page |
 | `src/files/page/layer.rs` | `Layer` and `LayerMut`, the layers a `Page` hands out, the `LayerId` that names one, `StrokeRef` and `HighlightRef`, and the `DrawnId` that names one of those |
 | `src/files/page/text.rs` | `Text`, `TextEntry` and `TextMut`, the typed text a `Page` hands out, and the box a tablet gives new text |
+| `src/files/page/layout.rs` | the baseline and height of each line of typed text, with every number they depend on |
 | `src/files/page/edit.rs` | `PageMut`, which `Page::edit_as` returns and the layers and text to edit come from |
 | `src/files/page/error.rs` | `ReadError`, `EditError`, `LayerError` and `TextError`, and `OpError`, the crate's own error of an edit or an op |
 | `src/files/page/model/` | `PageModel`, the state a `Page` holds |
@@ -169,6 +170,7 @@ Each module has its own errors.
 | `src/files/page/model/edit.rs` | applying an `EditOp` |
 | `src/files/page/model/order.rs`, `src/files/page/model/tree.rs` | the order of each sequence |
 | `src/files/page/model/text.rs` | typed text |
+| `src/files/page/model/placement.rs` | where the groups anchored to the typed text are placed. The model and every `EditOp` hold stored coordinates; `Page` adds a group's shift to what it hands out and takes it off what it is given |
 | `src/files/page/model/render.rs` | the whole page as a list of changes |
 | `src/files/page/op.rs` | `EditOp`, the edit a `LayerMut` or `TextMut` call makes, private to the crate |
 | `src/files/page/op/saved.rs` | an `EditOp` as the bytes the library logs |

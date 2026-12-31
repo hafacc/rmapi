@@ -1,5 +1,6 @@
 //! a buffer writer
 
+use crate::files::page::PointBytes;
 use crate::views::{ABSENT, FORMAT_VERSION, Kind, MAGIC};
 
 /// a count, an index or an offset as a `u32`
@@ -38,6 +39,10 @@ impl Bytes {
 
     pub(crate) fn raw(&mut self, bytes: &[u8]) {
         self.0.extend_from_slice(bytes);
+    }
+
+    pub(crate) fn points(&mut self, points: PointBytes<'_>) {
+        points.write_to(&mut self.0);
     }
 
     pub(crate) fn zeros(&mut self, count: usize) {

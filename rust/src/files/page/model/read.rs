@@ -456,6 +456,8 @@ impl PageModel {
             read_only: false,
             trees: BTreeMap::new(),
             tree_nodes: BTreeMap::new(),
+            placings: BTreeMap::new(),
+            placement: super::Placement::default(),
             max_counter: 0,
             used_slots: BTreeSet::new(),
             values: super::Values::default(),
@@ -463,6 +465,7 @@ impl PageModel {
         let mut order: Vec<(BlockKey, BlockRef)> = Vec::with_capacity(read.blocks.len());
         let mut ids: Vec<(IdKey, Slot)> = Vec::with_capacity(item_count);
         let mut text_block = None;
+        let mut anchored = false;
         for (seq, (form, parsed)) in (0u64..).zip(read.blocks) {
             match parsed {
                 Parsed::Item(mut item) => {
@@ -473,6 +476,7 @@ impl PageModel {
                     let (class, first, second) = item_rank(item.parent, item.id);
                     order.push(((class, first, second, seq), BlockRef::Item(slot)));
                     model.note_item_ids(&item);
+                    model.note_placing(&item, slot);
                     ids.push((item.id.key(), slot));
                     if let Some(entry) = model.items.get_mut(slot.index as usize) {
                         *entry = Some(item);
@@ -537,6 +541,7 @@ impl PageModel {
                                 .push(index);
                         }
                         BlockBody::TreeNode(node) => {
+                            anchored |= node.anchor.is_some();
                             model
                                 .tree_nodes
                                 .entry(node.node_id.key())
@@ -579,6 +584,10 @@ impl PageModel {
         model.check_ids();
         model.build_orders(text_block)?;
         model.check_nesting().map_err(Unholdable::Resolve)?;
+        if anchored {
+            model.find_groups();
+            model.place_groups();
+        }
         Ok(model)
     }
 

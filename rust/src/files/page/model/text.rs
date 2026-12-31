@@ -347,7 +347,7 @@ impl PageModel {
     }
 
     /// the run whose ids include `id`
-    fn run_holding(&self, id: CrdtId) -> Option<u32> {
+    pub(super) fn run_holding(&self, id: CrdtId) -> Option<u32> {
         let text = self.text.as_ref()?;
         let (_, index) = text.by_id.range(..=(id.key(), u32::MAX)).next_back()?;
         let run = self.run(*index)?;
@@ -824,7 +824,7 @@ impl PageModel {
     }
 
     /// the shown characters and format codes of the typed text, in order
-    pub(crate) fn text_pieces(&self) -> impl Iterator<Item = TextPiece<'_>> + '_ {
+    pub(crate) fn text_pieces(&self) -> impl Iterator<Item = TextPiece<'_>> + Clone + '_ {
         self.text
             .iter()
             .flat_map(|text| text.order.pieces())

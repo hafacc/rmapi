@@ -109,7 +109,7 @@ fn a_legacy_page_shows_the_layers_and_strokes_of_its_file() {
                     )
                 );
                 assert_eq!(read.points.encoding(), PointEncoding::Float);
-                assert_eq!(read.points.as_bytes(), encoded(&file_stroke.points));
+                assert_eq!(read.points.stored(), encoded(&file_stroke.points));
                 assert!(layer.contains(stroke.slot()));
                 assert_eq!(page.stroke(stroke.slot()), Some(stroke));
             }

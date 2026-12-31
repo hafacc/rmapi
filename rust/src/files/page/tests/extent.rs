@@ -247,21 +247,21 @@ fn typed_text_reaches_down_a_line_for_each_line_it_fills() {
     // the box of a Paper Pro page is 1152 wide from -576, 234 down
     assert_eq!(
         edges(page.content_bounds().unwrap()),
-        (-576.0, 234.0, 576.0, 234.0 + 150.0 + 71.0),
+        (-576.0, 234.0, 576.0, 234.0 + 4.0 + 76.0 + 24.0 + 45.546_875),
         "a heading line and a plain line"
     );
 
-    // 2008 characters at 64 a line fill 32 lines of 71, below the heading
+    // the words fill 29 lines of 45.546875, below the heading
     add_text(&mut page, &"word ".repeat(400));
     assert_eq!(
         edges(page.content_bounds().unwrap()),
-        (-576.0, 234.0, 576.0, 2656.0)
+        (-576.0, 234.0, 576.0, 1_658.859_4)
     );
 }
 
 #[test]
 fn a_text_box_of_no_width_takes_a_line_for_each_character() {
-    // three lines of 71
+    // three lines of 45.546875, 4 below the box's top
     let mut page = Page::blank(DeviceModel::Rm02a);
     add_text(&mut page, "abc");
     let mut blocks = page.to_blocks();
@@ -274,7 +274,7 @@ fn a_text_box_of_no_width_takes_a_line_for_each_character() {
     let page = Page::read(&blocks.to_bytes()).unwrap();
     assert_eq!(
         edges(page.content_bounds().unwrap()),
-        (-576.0, 234.0, -576.0, 447.0)
+        (-576.0, 234.0, -576.0, 374.640_63)
     );
 }
 
@@ -324,7 +324,7 @@ fn strokes_highlights_and_text_are_held_together() {
         .unwrap();
     assert_eq!(
         edges(page.content_bounds().unwrap()),
-        (-576.0, 234.0, 576.0, 305.0),
+        (-576.0, 234.0, 576.0, 301.0),
         "the text reaches furthest but for the stroke's foot"
     );
 }

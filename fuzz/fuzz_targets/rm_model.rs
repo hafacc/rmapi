@@ -100,8 +100,8 @@ fuzz_target!(|data: &[u8]| {
     else {
         return;
     };
-    let points = [[0u8; 14]; 2];
-    let mut stroke = EncodedStroke::new(Pen::Fineliner2, Color::Black, PointBytes::Packed(&points));
+    let points = PointBytes::packed(&[0; 28]).expect("whole points");
+    let mut stroke = EncodedStroke::new(Pen::Fineliner2, Color::Black, points);
     stroke.thickness_scale = 2.0;
     for index in 0..edit.page().layers().count() {
         let shown: Vec<Slot> = edit

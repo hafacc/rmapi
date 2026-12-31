@@ -69,11 +69,7 @@ impl StrokeBuf {
     #[must_use]
     pub fn as_stroke(&self) -> EncodedStroke<'_> {
         // the points were encoded whole
-        let points = match self.encoding {
-            PointEncoding::Float => PointBytes::float(&self.points),
-            PointEncoding::Packed => PointBytes::packed(&self.points),
-        }
-        .unwrap_or(PointBytes::Packed(&[]));
+        let points = PointBytes::of(self.encoding, &self.points);
         let mut stroke = EncodedStroke::new(self.pen, self.color, points);
         stroke.thickness_scale = self.thickness_scale;
         stroke.starting_length = self.starting_length;

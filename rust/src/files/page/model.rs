@@ -2,12 +2,15 @@
 
 mod edit;
 pub(crate) mod order;
+mod placement;
 mod read;
 mod render;
 mod text;
 pub(crate) mod tree;
 mod write;
 
+use placement::Placement;
+pub(crate) use placement::Shift;
 pub(crate) use read::Unholdable;
 pub(crate) use text::TextPiece;
 
@@ -740,6 +743,10 @@ pub(crate) struct PageModel {
     pub(crate) trees: BTreeMap<IdKey, Vec<u32>>,
     /// tree node blocks by node
     pub(crate) tree_nodes: BTreeMap<IdKey, Vec<u32>>,
+    /// the items that place each node, which an erased one among them no longer does
+    placings: BTreeMap<IdKey, Vec<Slot>>,
+    /// where the anchored groups are placed
+    placement: Placement,
     /// the highest counter of the ids that stay in the page
     pub(crate) max_counter: u64,
     /// the slots of those ids and of the author table
@@ -830,6 +837,7 @@ impl PageModel {
         item.seq = self.place_block(item_rank(item.parent, item.id), BlockRef::Item(slot));
         self.by_id.insert(item.id.key(), slot);
         self.note_item_ids(&item);
+        self.note_placing(&item, slot);
         self.items.push(Some(item));
         slot
     }
@@ -843,6 +851,13 @@ impl PageModel {
         self.note_other_ids(&other);
         self.others.push(Some(other));
         index
+    }
+
+    /// keep which node an item places, if it places one
+    pub(crate) fn note_placing(&mut self, item: &Item, slot: Slot) {
+        if let Some(ItemValue::Group(node)) = item.value {
+            self.placings.entry(node.key()).or_default().push(slot);
+        }
     }
 
     /// count the ids an item names
@@ -1043,24 +1058,31 @@ impl PageModel {
         }
     }
 
-    /// `node` and the nodes nested in it
-    pub(crate) fn nested_nodes(&self, node: CrdtId) -> BTreeSet<IdKey> {
-        let mut found = BTreeSet::from([node.key()]);
+    /// whether `node` is `outer` or is nested in it
+    // up from the node, as a layer can show far more items than the nodes around one
+    pub(crate) fn is_in(&self, node: CrdtId, outer: CrdtId) -> bool {
+        let mut walked = BTreeSet::new();
         let mut unwalked = vec![node];
         while let Some(next) = unwalked.pop() {
-            for child in self.child_nodes(next) {
-                if found.insert(child.key()) {
-                    unwalked.push(child);
-                }
+            if next == outer {
+                return true;
+            }
+            if walked.insert(next.key()) {
+                unwalked.extend(
+                    self.placings
+                        .get(&next.key())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|slot| self.item(*slot))
+                        .filter(|item| {
+                            item.live()
+                                && matches!(item.value, Some(ItemValue::Group(placed)) if placed == next)
+                        })
+                        .map(|item| item.parent),
+                );
             }
         }
-        found
-    }
-
-    /// whether `slot` holds a stroke or highlight, erased or not, that one of `nodes` holds
-    fn drawn_in(&self, nodes: &BTreeSet<IdKey>, slot: Slot) -> bool {
-        self.item(slot)
-            .is_some_and(|item| item.is_drawn() && nodes.contains(&item.parent.key()))
+        false
     }
 
     /// whether `slot` holds a stroke or highlight of `node` or of a node nested in it
@@ -1068,13 +1090,12 @@ impl PageModel {
         let Some(parent) = self.item(slot).map(|item| item.parent) else {
             return false;
         };
-        // most items sit in a layer itself, which saves walking this one's nodes
         if parent == node {
             self.item(slot).is_some_and(Item::is_drawn)
         } else if parent == CrdtId::ROOT || self.layer_nodes().any(|layer| layer == parent) {
             false
         } else {
-            self.drawn_in(&self.nested_nodes(node), slot)
+            self.item(slot).is_some_and(Item::is_drawn) && self.is_in(parent, node)
         }
     }
 

@@ -318,7 +318,7 @@ impl Order {
     }
 
     /// every piece, in order
-    pub(crate) fn pieces(&self) -> impl Iterator<Item = (CrdtId, &Piece)> + '_ {
+    pub(crate) fn pieces(&self) -> impl Iterator<Item = (CrdtId, &Piece)> + Clone + '_ {
         let mut next = self.tree.first();
         std::iter::from_fn(move || {
             let handle = next?;
@@ -345,6 +345,13 @@ impl Order {
         let piece = *self.tree.piece(*handle)?;
         let offset = distance(key.id(), id)?;
         (offset < piece.len).then_some((*handle, piece, offset))
+    }
+
+    /// the last element from `first`, the first id of the record that also holds `id`, up to `id`
+    pub(crate) fn at_or_before(&self, first: CrdtId, id: CrdtId) -> Option<CrdtId> {
+        let (key, handle) = self.by_id.range(first.key()..=id.key()).next_back()?;
+        let last = self.tree.piece(*handle)?.len.saturating_sub(1);
+        Some(offset_id(key.id(), distance(key.id(), id)?.min(last)))
     }
 
     /// whether `id` is an element
