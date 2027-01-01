@@ -5,6 +5,7 @@ use super::blocks::{
 };
 use super::wire::Writer;
 use super::{Color, Page, ParagraphStyle, Pen, ReadError, Rectangle};
+use crate::test_support::{fixture, fixture_pages, testdata, write_fixture};
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "reMarkable .lines file, version=6";
@@ -484,10 +485,6 @@ fn every_block() -> Vec<u8> {
     ])
 }
 
-fn testdata() -> PathBuf {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata")).to_path_buf()
-}
-
 /// the committed fixtures, by path under `testdata/`, with the bytes of each
 fn committed_fixtures() -> Vec<(&'static str, Vec<u8>)> {
     let fixtures = vec![
@@ -571,20 +568,18 @@ fn typed_formats() -> Vec<u8> {
 fn committed_fixtures_match_their_builders() {
     let write = std::env::var_os("RMAPI_WRITE_FIXTURES").is_some();
     for (name, bytes) in committed_fixtures() {
-        let path = testdata().join(name);
         if write {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &bytes).unwrap();
+            write_fixture(name, &bytes);
         }
         assert_eq!(
-            std::fs::read(&path).unwrap(),
+            std::fs::read(fixture(name)).unwrap(),
             bytes,
             "{name} is out of date"
         );
     }
 }
 
-/// every `.rm` file under `testdata/`
+/// every `.rm` fixture, and every private page
 fn all_pages() -> Vec<PathBuf> {
     fn walk(directory: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(directory) else {
@@ -599,12 +594,14 @@ fn all_pages() -> Vec<PathBuf> {
             }
         }
     }
-    let mut out = Vec::new();
-    walk(&testdata(), &mut out);
-    out.sort();
+    let mut private = Vec::new();
+    walk(&testdata().join("private"), &mut private);
+    private.sort();
     if !testdata().join("private/pages").is_dir() {
         eprintln!("note: testdata/private/pages is absent; only committed pages are checked");
     }
+    let mut out = fixture_pages();
+    out.extend(private);
     out
 }
 

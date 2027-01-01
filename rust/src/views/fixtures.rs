@@ -4,13 +4,9 @@
 use crate::files::page::{
     InlineFormat, Page, ParagraphStyle, PointEncoding, Shown, Slot, TextOffset,
 };
+use crate::test_support::{fixture, fixture_pages, write_fixture};
 use crate::views::page::{self, HighlightView, PageView, StepView, StrokeView};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-
-fn testdata() -> PathBuf {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata")).to_path_buf()
-}
 
 /// the low half of a handle, which is the same in every reading of a page
 fn place(slot: Slot) -> u64 {
@@ -249,14 +245,8 @@ fn shown(read: &PageView) -> String {
 #[test]
 fn every_committed_page_reads_as_its_fixture_says() {
     let write = std::env::var_os("RMAPI_WRITE_FIXTURES").is_some();
-    let mut pages: Vec<_> = std::fs::read_dir(testdata().join("rm"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "rm"))
-        .collect();
-    pages.sort();
     let mut read = 0;
-    for path in pages {
+    for path in fixture_pages() {
         let Ok(live) = Page::read(&std::fs::read(&path).unwrap()) else {
             continue;
         };
@@ -267,16 +257,14 @@ fn every_committed_page_reads_as_its_fixture_says() {
         read += 1;
         let text = shown(&page::decode(&page::encode(&live, None)).unwrap());
         let name = path.file_stem().unwrap().to_str().unwrap();
-        let fixture = testdata().join("views").join(format!("{name}.txt"));
+        let view = format!("views/{name}.txt");
         if write {
-            std::fs::create_dir_all(fixture.parent().unwrap()).unwrap();
-            std::fs::write(&fixture, &text).unwrap();
+            write_fixture(&view, text.as_bytes());
         }
         assert_eq!(
-            std::fs::read_to_string(&fixture).unwrap_or_default(),
+            std::fs::read_to_string(fixture(&view)).unwrap_or_default(),
             text,
-            "{} is what the decoder reads of {name}.rm",
-            fixture.display()
+            "{view} is what the decoder reads of {name}.rm"
         );
     }
     assert!(read > 20, "the committed pages were found");

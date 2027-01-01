@@ -4,7 +4,7 @@ use super::edit::{
 };
 use super::{
     TABLET, all_pages, author_ids, body, id, is_private, line_item, page, root_text, tablet_uuid,
-    testdata, tombstone, yield_authors,
+    tombstone, yield_authors,
 };
 use super::{after, claim, drawn, edited, erased, install, on, slot_held, stroke_ids};
 use crate::crdt::AuthorError;
@@ -88,7 +88,7 @@ fn merges_committed_pages_with_themselves_or_says_why_not() {
         let Ok(page) = BlocksPage::read(&bytes) else {
             continue;
         };
-        let name = path.strip_prefix(testdata()).unwrap().to_str().unwrap();
+        let name = format!("rm/{}", path.file_name().unwrap().to_str().unwrap());
         match merge_pages(&bytes, &bytes) {
             Ok(merged) => {
                 assert_eq!(merged.resolve(), page.resolve(), "{name}");

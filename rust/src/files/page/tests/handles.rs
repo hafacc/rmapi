@@ -517,7 +517,7 @@ fn text_is_typed_by_utf16_offsets() {
 
 #[test]
 fn a_page_that_cannot_be_edited_refuses_every_handle_edit() {
-    let bytes = std::fs::read(super::testdata().join("rm/quirk-author-ids.rm")).unwrap();
+    let bytes = std::fs::read(super::fixture("rm/quirk-author-ids.rm")).unwrap();
     let mut page = Page::read(&bytes).unwrap();
     assert!(page.is_read_only());
     assert_eq!(

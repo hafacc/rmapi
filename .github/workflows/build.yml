@@ -1,5 +1,5 @@
-# Build each package a change reads; see .github/changed.sh. Each package's cut calls its own
-# build directly.
+# Build each package a change reads, and compare the lint tables it changes; see
+# .github/changed.sh. Each package's cut calls its own build directly.
 name: build
 
 on:
@@ -17,6 +17,7 @@ jobs:
       rmapi-rs: ${{ steps.pick.outputs['rmapi-rs'] }}
       rmapi-js: ${{ steps.pick.outputs['rmapi-js'] }}
       rmapi-kt: ${{ steps.pick.outputs['rmapi-kt'] }}
+      lints: ${{ steps.pick.outputs.lints }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,6 +41,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs['rmapi-kt'] == 'true'
     uses: ./.github/workflows/kt-build.yml
+
+  # the bindings' copies of the crate's lint table, which a change to the crate can leave behind
+  # without starting their builds
+  lints:
+    needs: changes
+    if: needs.changes.outputs.lints == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: python3 .github/lints-agree.py js/rust/Cargo.toml kotlin/ffi/Cargo.toml
 
   # rmapi-kt's main follows the submodule commit main has built, so JitPack's view of the
   # repository is always one this repository tested

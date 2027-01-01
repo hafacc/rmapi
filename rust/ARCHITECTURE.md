@@ -539,7 +539,7 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
 | scripted notification sockets | `src/fake_socket.rs` |
 | helpers more than one test module uses | `src/test_support.rs`, `src/test_support/accounts.rs` (a stroke, notebooks in the fake account, stores that fail or wait) |
 | property tests | `src/files/merge/convergence.rs`, `src/library/convergence.rs`, `src/files/page/tests/convergence.rs`, `src/library/stress.rs`; `PROPTEST_CASES` sets the case count |
-| real pages | `../testdata/rm/`, and `../testdata/private/` when present; `../testdata/views/` holds what `src/views/fixtures.rs` reads each of `../testdata/rm/` as |
+| real pages | `../testdata/rm/`, and `../testdata/private/` when present; `../testdata/views/` holds what `src/views/fixtures.rs` reads each of `../testdata/rm/` as; what a file under `../testdata/next/` holds goes before either |
 | timings | `src/perf.rs`, ignored by default |
 | integration tests | `tests/allocations.rs` (memory used by a large body), `tests/allocation_counts.rs` (blocks and bytes allocated by a listing, a sync, a snapshot and its load, opening, drawing on, closing and merging a page, and a run of page list edits), `tests/keep_allocations.rs` (memory used by a document made offline from a file), `tests/readme.rs` (compiles the README examples), `tests/support/account.rs` (the platform they and the benchmarks share, over `FakeCloud` with its checks off) |
 | fuzzing | `../fuzz/fuzz_targets/`, run with `../fuzz/run.sh`; `src/fuzzing.rs` exposes private parsers and `src/fuzz_seeds.rs` writes the seed corpus |

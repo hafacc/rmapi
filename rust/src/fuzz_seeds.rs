@@ -17,7 +17,7 @@ use crate::library::Handles as _;
 use crate::library::Library;
 use crate::library::Place as _;
 use crate::raw::{IndexEntry, IndexEntryKind, SchemaVersion};
-use crate::test_support::{register, stroke};
+use crate::test_support::{fixture, fixture_pages, register, stroke};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -42,18 +42,13 @@ fn joined(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 fn committed_pages() -> Vec<(String, Vec<u8>)> {
-    let mut pages: Vec<(String, Vec<u8>)> = std::fs::read_dir(root().join("testdata/rm"))
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "rm"))
+    fixture_pages()
+        .into_iter()
         .map(|path| {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             (name, std::fs::read(&path).unwrap())
         })
-        .collect();
-    pages.sort();
-    pages
+        .collect()
 }
 
 /// a committed page with a layer, which the sync scenario draws on
@@ -230,8 +225,7 @@ fn rm_seeds() {
             }
         }
         if let Some(pair) = name.strip_suffix("-ours.rm") {
-            let theirs =
-                std::fs::read(root().join(format!("testdata/rm/{pair}-theirs.rm"))).unwrap();
+            let theirs = std::fs::read(fixture(&format!("rm/{pair}-theirs.rm"))).unwrap();
             write(
                 "rm-merge",
                 &format!("{pair}.rm"),
