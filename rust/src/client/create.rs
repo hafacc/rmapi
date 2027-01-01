@@ -428,9 +428,10 @@ pub struct DocumentOptions<'text> {
     pub extra_metadata: Option<&'text Map<String, Value>>,
     /// the font to render text in, or empty for the device's own (default: empty)
     pub font_name: &'text str,
-    /// the line height, or `None` for the device's own (default: `None`)
+    /// the line height, which the device offers as 100, 120 and 200, or `None` for its own
+    /// (default: `None`)
     pub line_height: Option<u32>,
-    /// the margin in pixels, which the device offers as 50, 125 and 200 (default: 125)
+    /// the margin in pixels, which the device offers as 50, 125 and 225 (default: 125)
     pub margins: u32,
     /// how the page is laid out (default: portrait)
     pub orientation: Orientation,
