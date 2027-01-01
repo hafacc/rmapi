@@ -1266,9 +1266,11 @@ fn other_value_ids(other: &Other) -> Vec<CrdtId> {
         OtherBody::Body(BlockBody::TreeNode(node)) => {
             let mut ids = vec![node.label.timestamp, node.visible.timestamp];
             if let Some(anchor) = &node.anchor {
+                let marks_a_line =
+                    [CrdtId::FIRST_LINE, CrdtId::LAST_LINE].contains(&anchor.id.value);
+                ids.extend((!marks_a_line).then_some(anchor.id.value));
                 ids.extend([
                     anchor.id.timestamp,
-                    anchor.id.value,
                     anchor.kind.timestamp,
                     anchor.threshold.timestamp,
                     anchor.origin_x.timestamp,

@@ -36,6 +36,12 @@ impl CrdtId {
     /// `0:1`, the scene tree's root node
     pub const ROOT: Self = Self::new(0, 1);
 
+    /// the mark of the first line of the typed text in an anchor, which is no item's id
+    pub(crate) const FIRST_LINE: Self = Self::new(0, 0xffff_ffff_fffe);
+
+    /// the mark of the last line of the typed text in an anchor, which is no item's id
+    pub(crate) const LAST_LINE: Self = Self::new(0, 0xffff_ffff_ffff);
+
     /// the id minted by `author` at `counter`
     #[must_use]
     pub const fn new(author: u8, counter: u64) -> Self {

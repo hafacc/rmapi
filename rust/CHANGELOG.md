@@ -118,6 +118,9 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ### Fixed
 
+- A new stroke, highlight, layer or character on a page with ink anchored to the first or last
+  line of its typed text takes the id after the page's highest. It took one past 2^48, as the
+  mark an anchor names such a line by was counted as an id.
 - A program that calls `define_platform!` links when it holds this release and 0.1 together.
   Both versions' macros defined functions of the same names.
 - A library never gives a new stroke the id of one it already sent, which lost one of the two.
