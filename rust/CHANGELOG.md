@@ -6,6 +6,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
 ### Changed
 
 - **Breaking:** `DeviceToken::register` with no `RegisterOptions::device_id` and a non-empty
