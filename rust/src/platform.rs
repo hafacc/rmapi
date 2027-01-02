@@ -1,8 +1,9 @@
 //! the [`Platform`] trait a host implements
 //!
 //! A platform supplies http, hashing, a blob store, a store for a library's saved state, a
-//! websocket and a timer. Use [`NativePlatform`][crate::platform::native::NativePlatform] on
-//! tokio, or implement the trait for another host.
+//! websocket, a timer and, where the host has one, an id of the machine and its user. Use
+//! [`NativePlatform`][crate::platform::native::NativePlatform] on tokio, or implement the
+//! trait for another host.
 #![cfg_attr(
     not(feature = "native"),
     doc = "",
@@ -769,6 +770,18 @@ pub trait Platform {
 
     /// finish after `duration`
     fn sleep(&self, duration: Duration) -> impl Future<Output = ()>;
+
+    /// the SHA-256 of an id that stays with this machine and the user running this, such as
+    /// the system's machine id hashed with the user's, or `None` where there is none
+    /// (default: `None`)
+    ///
+    /// [`DeviceToken::register`](crate::DeviceToken::register) derives its default device id
+    /// from it and the client's name, so signing in again on the same machine gives the same
+    /// device id; with `None` it picks a random one. An id shared by the machine's users would
+    /// give each of them the same device id for one program.
+    fn machine_id(&self) -> impl Future<Output = Option<[u8; 32]>> {
+        std::future::ready(None)
+    }
 }
 
 /// implement `$trait` for a reference to and an `Arc` of any `$trait`, forwarding each method
@@ -887,6 +900,10 @@ forward_through_pointers!(Platform, P, {
 
     fn sleep(&self, duration: Duration) -> impl Future<Output = ()> {
         (**self).sleep(duration)
+    }
+
+    fn machine_id(&self) -> impl Future<Output = Option<[u8; 32]>> {
+        (**self).machine_id()
     }
 });
 

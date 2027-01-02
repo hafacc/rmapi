@@ -3,9 +3,9 @@
 use crate::ClientOptions;
 use crate::entities::{FileHash, ItemId};
 use crate::error::{Error, Result, ValidationError, ValidationErrorKind};
-use crate::hash::base64url_decode;
+use crate::hash::{base64url_decode, sha256_parts};
 use crate::platform::{Method, Platform, Request, send_one};
-use crate::raw::AUTHORIZATION;
+use crate::raw::{AUTHORIZATION, name_of};
 use serde_json::json;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::str::FromStr;
@@ -140,11 +140,30 @@ fn account_in(claim: Option<&serde_json::Value>) -> Option<AccountId> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeviceId(Arc<str>);
 
+/// the namespace a device id derived from a machine is hashed in
+const MACHINE_NAMESPACE: uuid::Uuid = uuid::Uuid::from_bytes(*b"rmapi machine id");
+
 impl DeviceId {
     /// the id `text` spells
     #[must_use]
     pub fn new(text: &str) -> Self {
         Self(Arc::from(text))
+    }
+
+    /// the id the client named by the hash `name` registers under on the machine whose
+    /// [`machine_id`](Platform::machine_id) is `machine`, a uuid hashed from both
+    fn derive(machine: &[u8; 32], name: &[u8; 32]) -> Self {
+        let digest = sha256_parts([
+            MACHINE_NAMESPACE.as_bytes().as_slice(),
+            machine.as_slice(),
+            name.as_slice(),
+        ]);
+        let bytes = *digest.first_chunk::<16>().unwrap_or(&[0; 16]);
+        Self::new(
+            &uuid::Builder::from_custom_bytes(bytes)
+                .into_uuid()
+                .to_string(),
+        )
     }
 
     /// the id as text
@@ -438,7 +457,16 @@ impl DeviceDescription {
 pub struct RegisterOptions {
     /// how this client describes itself (default: a browser client)
     pub description: DeviceDescription,
-    /// the device's id, or a new uuid when absent (default: absent)
+    /// the device's id, or when absent one derived from the platform's
+    /// [`machine_id`](Platform::machine_id) and the client's
+    /// [`name`](ClientOptions::name), so signing in again on the same machine gives the same id,
+    /// or a new uuid where the name is empty or the platform has no machine id (default:
+    /// absent)
+    ///
+    /// The derived id does not include the account, so every account signed in from one
+    /// program on one machine registers under the same device id. Two copies of one program
+    /// under one name share it too, and so cannot tell each other's syncs apart; give the
+    /// second an id of its own or another name.
     pub device_id: Option<DeviceId>,
 }
 
@@ -502,7 +530,11 @@ impl std::error::Error for ConnectCodeError {}
 impl DeviceToken {
     /// exchange a one-time connect code for a device token, which does not expire
     ///
-    /// `options` names the host that issues tokens, as it does for [`SessionToken::fetch`].
+    /// `options` names the host that issues tokens, as it does for [`SessionToken::fetch`], and
+    /// its [`name`](ClientOptions::name) goes into the default device id, so two programs on
+    /// one machine register under different ids. With an empty name the device id is a new
+    /// random one each time, as programs that give no name would share one. See
+    /// [`RegisterOptions::device_id`].
     ///
     /// # Errors
     /// [`Error::Status`] if the code was refused, and [`Error::Validation`] with the answer
@@ -513,18 +545,19 @@ impl DeviceToken {
         options: &ClientOptions,
         registration: &RegisterOptions,
     ) -> Result<Self, P> {
-        let minted;
-        let device_id = if let Some(given) = &registration.device_id {
-            given.as_str()
-        } else {
-            minted = ItemId::mint().to_string();
-            &minted
+        let device_id = match &registration.device_id {
+            Some(given) => given.clone(),
+            None if options.name.is_empty() => DeviceId::new(&ItemId::mint().to_string()),
+            None => match platform.machine_id().await {
+                Some(machine) => DeviceId::derive(&machine, &name_of(options)),
+                None => DeviceId::new(&ItemId::mint().to_string()),
+            },
         };
         let url = format!("{}/token/json/2/device/new", options.auth_host);
         let body = json!({
             "code": code.as_str(),
             "deviceDesc": registration.description.as_wire(),
-            "deviceID": device_id,
+            "deviceID": device_id.as_str(),
         })
         .to_string()
         .into();
@@ -602,8 +635,8 @@ pub(crate) async fn fetch<P: Platform>(
 #[cfg(test)]
 mod tests {
     use super::{
-        ClientOptions, ConnectCode, ConnectCodeError, DeviceToken, RegisterOptions, SessionToken,
-        TokenError,
+        ClientOptions, ConnectCode, ConnectCodeError, DeviceId, DeviceToken, RegisterOptions,
+        SessionToken, TokenError,
     };
     use crate::error::{Error, ValidationErrorKind};
     use crate::fake::{AUTH_HOST, DEVICE_TOKEN, FakeCloud, SESSION, TestEnv};
@@ -661,6 +694,104 @@ mod tests {
         // characters, not bytes
         assert_eq!(ConnectCode::parse("abcdefgé").unwrap().as_str(), "abcdefgé");
         assert!(!format!("{:?}", code()).contains("abcdefgh"));
+    }
+
+    /// the device id the last registration sent
+    fn registered_id(env: &TestEnv) -> String {
+        let registration = env
+            .cloud()
+            .requests()
+            .into_iter()
+            .rfind(|request| request.url.ends_with("/device/new"))
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&registration.body).unwrap();
+        body["deviceID"].as_str().unwrap().to_owned()
+    }
+
+    fn named(name: &'static str) -> ClientOptions {
+        ClientOptions {
+            name: name.into(),
+            ..auth_options()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_machine_registers_one_program_under_the_same_uuid_each_time() {
+        let env = TestEnv::new(FakeCloud::default()).with_machine_id([7; 32]);
+        register(&env, &named("notes")).await.unwrap();
+        let first = registered_id(&env);
+        register(&env, &named("notes")).await.unwrap();
+        assert_eq!(registered_id(&env), first);
+        let uuid = uuid::Uuid::try_parse(&first).unwrap();
+        assert_eq!(
+            uuid.hyphenated().to_string(),
+            first,
+            "a lower-case hyphenated uuid"
+        );
+        register(&env, &named("sketches")).await.unwrap();
+        assert_ne!(registered_id(&env), first, "another program, another id");
+        let elsewhere = TestEnv::new(FakeCloud::default()).with_machine_id([8; 32]);
+        register(&elsewhere, &named("notes")).await.unwrap();
+        assert_ne!(
+            registered_id(&elsewhere),
+            first,
+            "another machine, another id"
+        );
+    }
+
+    #[test]
+    fn a_derived_id_stays_the_same_from_release_to_release() {
+        let machine = crate::hash::sha256(b"machine");
+        let name = crate::hash::sha256(b"notes");
+        assert_eq!(
+            DeviceId::derive(&machine, &name).as_str(),
+            "64197807-b3e5-8682-91c3-9f30c8b77445"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_machine_id_is_never_sent() {
+        let machine = [7; 32];
+        let env = TestEnv::new(FakeCloud::default()).with_machine_id(machine);
+        register(&env, &named("notes")).await.unwrap();
+        let hex = const_hex::encode(machine);
+        let sent = env.cloud().requests();
+        assert!(sent.iter().all(|request| {
+            !request.url.contains(&hex) && !String::from_utf8_lossy(&request.body).contains(&hex)
+        }));
+    }
+
+    #[tokio::test]
+    async fn a_program_with_no_name_registers_under_a_new_uuid_each_time() {
+        let env = TestEnv::new(FakeCloud::default()).with_machine_id([7; 32]);
+        register(&env, &auth_options()).await.unwrap();
+        let first = registered_id(&env);
+        uuid::Uuid::try_parse(&first).unwrap();
+        register(&env, &auth_options()).await.unwrap();
+        assert_ne!(registered_id(&env), first);
+    }
+
+    #[tokio::test]
+    async fn a_platform_with_no_machine_id_registers_under_a_new_uuid_each_time() {
+        let env = TestEnv::new(FakeCloud::default());
+        register(&env, &named("notes")).await.unwrap();
+        let first = registered_id(&env);
+        uuid::Uuid::try_parse(&first).unwrap();
+        register(&env, &named("notes")).await.unwrap();
+        assert_ne!(registered_id(&env), first);
+    }
+
+    #[tokio::test]
+    async fn a_given_device_id_is_registered_as_given() {
+        let env = TestEnv::new(FakeCloud::default()).with_machine_id([7; 32]);
+        let registration = RegisterOptions {
+            device_id: Some(DeviceId::new("chosen")),
+            ..RegisterOptions::default()
+        };
+        DeviceToken::register(&env, code(), &auth_options(), &registration)
+            .await
+            .unwrap();
+        assert_eq!(registered_id(&env), "chosen");
     }
 
     #[tokio::test]
