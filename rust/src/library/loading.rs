@@ -1,6 +1,6 @@
 //! rebuilding a library from what its platform saved
 
-use super::journal::{self, LoadError, Owner};
+use super::journal::{self, Authors, LoadError, Owner};
 use super::ledger::Ledger;
 use super::saving::Saving;
 use super::{Library, StampSource, State, SyncReport, open};
@@ -36,6 +36,19 @@ fn owner_of<P: Platform>(client: &Client<P>) -> Owner {
     Owner {
         device: client.device_id().clone(),
         account: client.raw().account(),
+    }
+}
+
+/// the authors a library of `client` holding `ledger`, which names none, signs as
+fn new_authors<P: Platform>(client: &Client<P>, ledger: &Ledger) -> Authors {
+    #[cfg(test)]
+    if let Some(given) = client.raw().given_install() {
+        return Authors::one(given);
+    }
+    if ledger.last_seq() == 0 {
+        Authors::mint()
+    } else {
+        Authors::upgraded(client.raw().library_install())
     }
 }
 
@@ -188,10 +201,13 @@ impl<P: Platform> Library<P> {
         read: Option<ReadState>,
         options: &LibraryOptions,
     ) -> Self {
-        let ReadState { ledger, sizes } = read.unwrap_or_else(|| ReadState {
+        let ReadState { mut ledger, sizes } = read.unwrap_or_else(|| ReadState {
             ledger: settled(Ledger::empty(owner_of(&client))),
             sizes: (0, Saving::loaded(0)),
         });
+        if ledger.journal.authors.is_none() {
+            ledger.journal.sign_as(new_authors(&client, &ledger));
+        }
         Self::with_ledger(client, ledger, options, sizes)
     }
 
@@ -253,9 +269,12 @@ impl<P: Platform> Library<P> {
         options: &LibraryOptions,
         (snapshot_len, saving): (usize, Saving),
     ) -> Self {
-        let install = client.raw().library_install();
-        let stamps = StampSource::new(install);
+        let authors = ledger.journal.authors.unwrap_or_else(Authors::mint);
+        let stamps = StampSource::new(authors);
         stamps.observe(ledger.clock);
+        if let Some(hash) = ledger.root_hash {
+            client.resume_from(hash, ledger.root_generation);
+        }
         if let Some(account) = &ledger.journal.owner.account {
             client.raw().claim_for(account);
         }

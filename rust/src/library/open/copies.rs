@@ -89,6 +89,7 @@ impl<P: Platform> Library<P> {
             if !found.still(ledger, id, file) {
                 continue;
             }
+            copy.mint_past(ledger.page_counter(*id, page));
             open.tokens = open.tokens.saturating_add(1);
             let token = open.tokens;
 
@@ -243,7 +244,7 @@ impl<P: Platform> Library<P> {
                         ops: Ops::new(),
                     },
                 });
-                ledger.close_copy(*id, *file);
+                ledger.close_copy(*id, *file, Some(writer.highest_counter()));
             }
             self.announce();
             return Ok(());

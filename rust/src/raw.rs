@@ -299,9 +299,12 @@ struct Session {
     refusal: Option<Refusal>,
     /// the id the client edits pages as
     install: InstallId,
-    /// the id the client's library edits pages as
+    /// the id the libraries of earlier versions made their edits as
     #[cfg(feature = "library")]
     library: InstallId,
+    /// the id a test has the client's new libraries edit as
+    #[cfg(all(test, feature = "library"))]
+    given: Option<InstallId>,
     /// whether the library signed out, which fails every later request unsent
     signed_out: bool,
 }
@@ -325,6 +328,8 @@ impl Session {
             install,
             #[cfg(feature = "library")]
             library,
+            #[cfg(all(test, feature = "library"))]
+            given: None,
             signed_out: false,
         }
     }
@@ -1404,7 +1409,7 @@ impl<P: Platform> RawClient<P> {
         lock(&self.session).install
     }
 
-    /// the id this client's library edits pages as, apart from the client's own
+    /// the id a library of this client that an earlier version saved made its edits as
     #[cfg(feature = "library")]
     pub(crate) fn library_install(&self) -> InstallId {
         lock(&self.session).library
@@ -1416,6 +1421,13 @@ impl<P: Platform> RawClient<P> {
         let mut session = lock(&self.session);
         session.install = install;
         session.library = install;
+        session.given = Some(install);
+    }
+
+    /// the install a test gave this client's new libraries
+    #[cfg(all(test, feature = "library"))]
+    pub(crate) fn given_install(&self) -> Option<InstallId> {
+        lock(&self.session).given
     }
 
     /// the cache as a string, for a later client's [`load_cache`](Self::load_cache)

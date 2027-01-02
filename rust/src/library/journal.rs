@@ -9,8 +9,9 @@ use super::stamp::Stamp;
 use super::tree::{Item, ItemChange, Tree};
 use crate::auth::{AccountId, DeviceId};
 use crate::cache::CacheDump;
-use crate::entities::{FileHash, ItemId, PageId};
+use crate::entities::{FileHash, InstallId, ItemId, PageId};
 use crate::error::Cause;
+use crate::raw::Generation;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
@@ -95,7 +96,13 @@ pub(crate) struct State {
     /// the account it is of, or `None` if an earlier build saved it or no token named one
     #[serde(default, skip_serializing_if = "Option::is_none", with = "saved")]
     pub(crate) account: Option<AccountId>,
+    /// the authors its edits are signed as, or `None` if an earlier build saved it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) authors: Option<Authors>,
     pub(crate) root_hash: Option<FileHash>,
+    /// the generation of that root, or `None` if an earlier build saved it
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "saved")]
+    pub(crate) root_generation: Option<Generation>,
     pub(crate) last_synced_at: Option<u64>,
     pub(crate) base: Tree,
     pub(crate) changes: Vec<ItemEdit>,
@@ -115,6 +122,9 @@ pub(crate) struct State {
     pub(crate) created: BTreeMap<ItemId, NewDocument>,
     /// the copies of pages that writers edited and have not closed
     pub(crate) copies: Vec<Pending>,
+    /// the highest counter of the ids each page edited here has held
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) page_counters: Vec<(ItemId, PageId, u64)>,
     /// the items another device deleted that this device is putting back
     pub(crate) restoring: BTreeMap<ItemId, Arc<Item>>,
     /// the fields puts found overwritten, for the next sync's report
@@ -138,11 +148,16 @@ pub(crate) enum Entry {
     Device(DeviceId),
     /// the account the log is written under, once a token names it
     Account(#[serde(with = "saved")] AccountId),
+    /// the authors the edits of the log are signed as, before the first of them
+    Authors(Authors),
     /// a local edit was queued
     Edit(ItemEdit),
     /// a sync changed the base, recorded as a difference, and the queue, recorded whole
     Synced {
         root_hash: Option<FileHash>,
+        /// the generation of that root, or `None` if an earlier build saved it
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "saved")]
+        root_generation: Option<Generation>,
         last_synced_at: Option<u64>,
         upserted: Vec<(ItemId, Arc<Item>)>,
         removed: Vec<ItemId>,
@@ -194,6 +209,9 @@ pub(crate) enum Entry {
         id: ItemId,
         #[serde(with = "saved")]
         file: EditableFile,
+        /// the highest counter of the page's ids, if it was merged
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter: Option<u64>,
     },
     /// a writer's copy of a page could not be merged and was kept
     CopyKept {
@@ -213,6 +231,7 @@ pub(crate) enum Entry {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Synced {
     pub(crate) root_hash: Option<FileHash>,
+    pub(crate) root_generation: Option<Generation>,
     pub(crate) changes: Vec<ItemEdit>,
     pub(crate) root_history: Vec<RootBackup>,
     pub(crate) documents: Vec<Pending>,
@@ -229,6 +248,42 @@ pub(crate) struct Owner {
     pub(crate) device: DeviceId,
     /// absent until a token names one
     pub(crate) account: Option<AccountId>,
+}
+
+/// the authors a library signs its edits as
+///
+/// Both are drawn at random with each new library, so no two libraries, not even one signed in
+/// again as the same device, give an id twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Authors {
+    /// the author of what is drawn on a page
+    pub(crate) pages: InstallId,
+    /// the author of the page list of a `.content`
+    pub(crate) contents: InstallId,
+}
+
+impl Authors {
+    /// one new author of both
+    pub(crate) fn mint() -> Self {
+        Self::one(InstallId::mint())
+    }
+
+    /// `install` as the author of both
+    pub(crate) const fn one(install: InstallId) -> Self {
+        Self {
+            pages: install,
+            contents: install,
+        }
+    }
+
+    /// a new author of pages for a library an earlier build saved, whose saved edits to a
+    /// `.content` are made again as `derived`, the author it had
+    pub(crate) fn upgraded(derived: InstallId) -> Self {
+        Self {
+            pages: InstallId::mint(),
+            contents: derived,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -261,6 +316,10 @@ pub(crate) struct Journal {
     pub(crate) owner: Owner,
     /// whether the saved state lacks the owner's account, which the next entry then names
     account_due: bool,
+    /// absent until a load gives them
+    pub(crate) authors: Option<Authors>,
+    /// the authors if the saved state lacks them, which the next entry then names
+    authors_due: Option<Authors>,
 }
 
 impl Journal {
@@ -275,7 +334,15 @@ impl Journal {
             sync_due: false,
             owner,
             account_due: seq == 0,
+            authors: None,
+            authors_due: None,
         }
+    }
+
+    /// sign the edits as `authors`, which the saved state does not hold yet
+    pub(crate) const fn sign_as(&mut self, authors: Authors) {
+        self.authors = Some(authors);
+        self.authors_due = Some(authors);
     }
 
     /// take `account` for the owner's if the saved state names none
@@ -294,6 +361,9 @@ impl Journal {
             && let Some(account) = self.owner.account.clone()
         {
             self.push(Entry::Account(account));
+        }
+        if let Some(authors) = self.authors_due.take() {
+            self.push(Entry::Authors(authors));
         }
         self.push(entry);
     }
@@ -533,6 +603,7 @@ impl Entry {
         match self {
             Self::Synced {
                 root_hash,
+                root_generation,
                 last_synced_at,
                 upserted,
                 removed,
@@ -547,6 +618,7 @@ impl Entry {
                 overwritten,
             } => Self::Synced {
                 root_hash,
+                root_generation,
                 last_synced_at,
                 upserted: listed_items(upserted),
                 removed,
@@ -825,6 +897,7 @@ mod tests {
             entry: Entry::CopyClosed {
                 id: id("doc"),
                 file: EditableFile::Page(PageId::named("page")),
+                counter: None,
             },
         };
         let records = read_log(0, [device.write(), saving, closed.write()]).unwrap();
@@ -878,6 +951,7 @@ mod tests {
         let closed = record(Entry::CopyClosed {
             id: id("doc"),
             file: EditableFile::Page(PageId::named("page")),
+            counter: None,
         });
         assert_eq!(
             closed["entry"],
@@ -886,6 +960,7 @@ mod tests {
         let names = [
             "Device",
             "Account",
+            "Authors",
             "Edit",
             "Synced",
             "Created",

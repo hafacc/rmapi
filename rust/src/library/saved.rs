@@ -394,3 +394,4 @@ saved_as!(ConflictReason, ConflictReasonSaved);
 saved_as!(OverwrittenFields, OverwrittenFieldsSaved);
 saved_as!(EditableFile, EditableFileSaved);
 saved_as!(RootBackup, RootBackupSaved);
+saved_as!(Generation, GenerationSaved);

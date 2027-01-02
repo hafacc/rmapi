@@ -425,6 +425,7 @@ mod objects;
 mod open;
 mod pages;
 mod replays;
+mod rollback;
 mod tags;
 
 #[test]

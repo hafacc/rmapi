@@ -2495,6 +2495,7 @@ fn a_log_that_does_not_start_with_its_device_is_refused() {
         let entry = super::journal::Entry::CopyClosed {
             id: id("doc"),
             file: super::document::EditableFile::Page(PageId::named("page")),
+            counter: None,
         };
         let record = super::journal::Record {
             version: super::journal::FORMAT_VERSION,

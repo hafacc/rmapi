@@ -189,7 +189,10 @@ Two cases follow from the id being the same wherever the registration and the na
   would give the same id to different items. Such programs give different names.
 - A saved state that is wiped starts again under the same id. It mints ids by counting up
   from what the pages it reads hold, so it reuses an id only for an edit the wiped state
-  made and never sent.
+  made and never sent. That holds while the account answers with its newest root; a wiped
+  state cannot tell an older answer. A kept state can: it holds the root's generation, so
+  it refuses an older root, and the highest counter of each page it edited, so it reuses no
+  id even if the account itself goes back.
 
 A page edited without a client (`Page::edit_as`) takes a uuid the caller keeps.
 
@@ -759,6 +762,10 @@ single pass it is built from.
 - **The tablet orders differently than we do.** The sequence tiebreak follows rmscene's
   reading of the tablet (§5.1.1); if a firmware differs, strokes drawn into the same gap on
   two devices while apart stack in a different order on each. Cosmetic.
+- **A page put back to an older copy can bring erased strokes back.** An erasure is known only
+  by its tombstone in the file (§5.1). When a tablet replaces a page with a copy from before
+  the erasure, no side of a later merge need hold the tombstone, since a library drops its
+  own once sent, and the strokes show again. No ink is lost.
 - **Page files only grow.** Tombstones are forever. A page erased and redrawn many times is
   bigger than it looks. Accepted.
 - **255 authors per file.** The slot is 8 bits in a `CrdtId`. Far beyond any real use.
@@ -807,6 +814,10 @@ Choices the design left open:
 - A delete is abandoned as restored only when the last base had the item in the trash and
   the account now has it in the library. The account still showing it because our own
   trashing has not been sent is not a restore.
+- A library signed in with nothing saved has no generation to refuse an old first answer
+  with, so it takes a stale one for the account. An edit that sets what that answer showed
+  changes nothing and is not sent, and a name or a definition given on top of it can lose to
+  one the account already had, which the library had not seen, if that one's time is later.
 - An edit the account already agrees with is settled. The account never having reported
   a reading position does not overrule one of ours.
 - The root a delete replaced is kept in the library state and the sync report
