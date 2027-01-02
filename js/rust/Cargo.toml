@@ -2,7 +2,7 @@
 name = "rmapi-wasm"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 description = "wasm-bindgen exports of rmapi-rs, for rmapi-js"
 repository = "https://github.com/hafacc/rmapi"
 license = "MIT"

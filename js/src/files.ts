@@ -18,12 +18,7 @@ import { wasm } from "./wasm.js";
 
 /** a JSON value, as a file's keys the core does not read hold one */
 export type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | Json[]
-  | { [key: string]: Json };
+  null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /**
  * how a page is laid out; a file may hold a value the core has no name for,
@@ -48,11 +43,7 @@ export type BackgroundFilter = "off" | "fullpage" | (string & {});
  * no name for, which is kept as the file spells it
  */
 export type Zoom =
-  | "bestFit"
-  | "fitToHeight"
-  | "fitToWidth"
-  | CustomZoom
-  | (string & {});
+  "bestFit" | "fitToHeight" | "fitToWidth" | CustomZoom | (string & {});
 
 /** a view of a document placed by hand */
 export interface CustomZoom {
@@ -800,12 +791,7 @@ export const newMetadata = Metadata as unknown as new (
 
 /** a file an item has once */
 export type ItemFileType =
-  | "content"
-  | "metadata"
-  | "pagedata"
-  | "pdf"
-  | "epub"
-  | "template";
+  "content" | "metadata" | "pagedata" | "pdf" | "epub" | "template";
 
 /** which of an item's files a name in its index is */
 export type FileName =

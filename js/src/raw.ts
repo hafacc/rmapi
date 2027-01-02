@@ -101,12 +101,7 @@ export type Broadcast = "notify" | "silent";
 
 /** the files of an item a name is the only one of */
 export type FileRole =
-  | "content"
-  | "metadata"
-  | "pagedata"
-  | "pdf"
-  | "epub"
-  | "template";
+  "content" | "metadata" | "pagedata" | "pdf" | "epub" | "template";
 
 function sameName(left: FileName, right: FileName): boolean {
   return (

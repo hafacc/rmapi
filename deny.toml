@@ -56,7 +56,10 @@ skip = [
     { crate = "rand_core@0.9", reason = "imbl" },
     { crate = "syn@2", reason = "jni's macros, through reqwest's rustls-platform-verifier; not yet on syn 3" },
     { crate = "webpki-roots@0.26", reason = "tokio-tungstenite; it re-exports 1.0" },
+    { crate = "windows-link@0.2", reason = "windows-sys 0.61, parking_lot_core and windows-registry, on windows" },
+    { crate = "windows-link@0.100", reason = "jni, on windows" },
     { crate = "windows-sys@0.52", reason = "ring, on windows" },
+    { crate = "windows-sys@0.61", reason = "mio, socket2, terminal_size and machine-uid, on windows" },
 ]
 
 [sources]
