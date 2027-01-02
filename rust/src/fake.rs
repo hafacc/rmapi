@@ -191,6 +191,11 @@ impl FakeCloud {
         }
     }
 
+    /// whether a root write is acted on and not answered
+    pub(crate) fn holds_root_answer(&self) -> bool {
+        self.0.knobs.root_writes_waiting.load(Ordering::SeqCst) > 0
+    }
+
     /// answer the root write that waits, and hold no later one
     pub(crate) fn answer_root_write(&self) {
         self.0.knobs.held_root_answers.store(0, Ordering::SeqCst);
