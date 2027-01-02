@@ -2,7 +2,7 @@
 name = "rmapi-rs"
 version = "0.1.3"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 description = "reMarkable cloud client over one pluggable platform trait"
 repository = "https://github.com/hafacc/rmapi"
 documentation = "https://docs.rs/rmapi-rs"

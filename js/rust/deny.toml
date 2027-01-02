@@ -46,7 +46,6 @@ deny = [
 # the older version of each pair, with the dependency that still asks for it; a pair that
 # only tests bring in is not counted
 skip = [
-    { crate = "cpufeatures@0.2", reason = "const-hex, on x86" },
     { crate = "syn@2", reason = "zeroize_derive, under zip; not yet on syn 3" },
 ]
 

@@ -5,12 +5,7 @@ import { type ItemKind, makeRef } from "./refs.js";
 
 /** where {@link init} reads the core's WebAssembly module from */
 export type WasmSource =
-  | string
-  | URL
-  | Request
-  | Response
-  | BufferSource
-  | WebAssembly.Module;
+  string | URL | Request | Response | BufferSource | WebAssembly.Module;
 
 let loading: Promise<void> | undefined;
 

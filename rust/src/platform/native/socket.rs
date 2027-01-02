@@ -127,10 +127,6 @@ mod tests {
         }
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "the handshake callback's signature is tungstenite's"
-    )]
     #[tokio::test]
     async fn a_socket_carries_headers_and_hands_back_every_kind_of_message() {
         let (listener, url) = listener().await;
@@ -166,10 +162,6 @@ mod tests {
         server.await.unwrap();
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "the handshake callback's signature is tungstenite's"
-    )]
     #[tokio::test]
     async fn a_refused_upgrade_is_an_answer_rather_than_an_error() {
         let (listener, url) = listener().await;

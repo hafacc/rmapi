@@ -189,6 +189,10 @@ impl NativeOptions {
         clippy::expect_used,
         reason = "ring supports every protocol version rustls takes as safe"
     )]
+    #[expect(
+        deprecated,
+        reason = "rustls prefers aws-lc for its post-quantum key exchange, which needs a C build"
+    )]
     pub fn client_builder() -> HttpClientBuilder {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),

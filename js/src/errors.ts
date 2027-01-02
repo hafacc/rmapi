@@ -620,11 +620,7 @@ export type OpenPageError = PageError | NoPageIdsError | AlreadyOpenError;
 
 /** what a read or put of a library template's definition throws */
 export type DefinitionError =
-  | AccountError
-  | StoreError
-  | NotHeldError
-  | NoDefinitionError
-  | CopyError;
+  AccountError | StoreError | NotHeldError | NoDefinitionError | CopyError;
 
 /** what a library's template drawing throws */
 export type DrawingError =
@@ -641,11 +637,7 @@ export type DrawingError =
  * reason `"unwritable"` when the zip could not be written
  */
 export type ExportError =
-  | AccountError
-  | StoreError
-  | NotHeldError
-  | CopyError
-  | ArchiveError;
+  AccountError | StoreError | NotHeldError | CopyError | ArchiveError;
 
 // spelled out rather than read off each class, whose own `name` a minifier changes
 const NAMED: [string, new (message: string) => Error][] = [
