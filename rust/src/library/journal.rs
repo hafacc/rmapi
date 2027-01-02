@@ -7,7 +7,7 @@ use super::report::OverwrittenFields;
 use super::saved;
 use super::stamp::Stamp;
 use super::tree::{Item, ItemChange, Tree};
-use crate::auth::DeviceId;
+use crate::auth::{AccountId, DeviceId};
 use crate::cache::CacheDump;
 use crate::entities::{FileHash, ItemId, PageId};
 use crate::error::Cause;
@@ -92,6 +92,9 @@ pub(crate) struct State {
     pub(crate) seq: u64,
     /// the device the library was saved under
     pub(crate) device: DeviceId,
+    /// the account it is of, or `None` if an earlier build saved it or no token named one
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "saved")]
+    pub(crate) account: Option<AccountId>,
     pub(crate) root_hash: Option<FileHash>,
     pub(crate) last_synced_at: Option<u64>,
     pub(crate) base: Tree,
@@ -133,6 +136,8 @@ pub(crate) struct Record {
 pub(crate) enum Entry {
     /// the device the log is written under, as its first entry
     Device(DeviceId),
+    /// the account the log is written under, once a token names it
+    Account(#[serde(with = "saved")] AccountId),
     /// a local edit was queued
     Edit(ItemEdit),
     /// a sync changed the base, recorded as a difference, and the queue, recorded whole
@@ -218,6 +223,25 @@ pub(crate) struct Synced {
     pub(crate) overwritten: Vec<OverwrittenFields>,
 }
 
+/// the device and account a library is saved under
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Owner {
+    pub(crate) device: DeviceId,
+    /// absent until a token names one
+    pub(crate) account: Option<AccountId>,
+}
+
+#[cfg(test)]
+impl Owner {
+    /// the device `device` of an account no token named
+    pub(crate) fn named(device: &str) -> Self {
+        Self {
+            device: DeviceId::new(device),
+            account: None,
+        }
+    }
+}
+
 /// the entries written since they were last taken to save, and what the log records so far
 #[derive(Debug)]
 pub(crate) struct Journal {
@@ -234,12 +258,13 @@ pub(crate) struct Journal {
     pub(crate) edited: bool,
     /// whether a sync has changed the library without writing its entry yet
     pub(crate) sync_due: bool,
-    /// the device the library is saved under
-    pub(crate) device: DeviceId,
+    pub(crate) owner: Owner,
+    /// whether the saved state lacks the owner's account, which the next entry then names
+    account_due: bool,
 }
 
 impl Journal {
-    pub(crate) const fn new(seq: u64, saved_base: Arc<Tree>, device: DeviceId) -> Self {
+    pub(crate) const fn new(seq: u64, saved_base: Arc<Tree>, owner: Owner) -> Self {
         Self {
             seq,
             saved: seq,
@@ -248,13 +273,27 @@ impl Journal {
             last_sync: None,
             edited: false,
             sync_due: false,
-            device,
+            owner,
+            account_due: seq == 0,
+        }
+    }
+
+    /// take `account` for the owner's if the saved state names none
+    pub(crate) fn claim_for(&mut self, account: Option<AccountId>) {
+        if self.owner.account.is_none() && account.is_some() {
+            self.owner.account = account;
+            self.account_due = true;
         }
     }
 
     pub(crate) fn record(&mut self, entry: Entry) {
         if self.seq == 0 {
-            self.push(Entry::Device(self.device.clone()));
+            self.push(Entry::Device(self.owner.device.clone()));
+        }
+        if std::mem::take(&mut self.account_due)
+            && let Some(account) = self.owner.account.clone()
+        {
+            self.push(Entry::Account(account));
         }
         self.push(entry);
     }
@@ -574,20 +613,24 @@ pub(crate) fn read_log<T>(
         .collect())
 }
 
-/// whether the state saved under `saved` and the log entries after entry `covered` are all
-/// `client`'s
+/// whether `snapshot` and the log entries `records` after it are all `client`'s
+///
+/// The accounts are compared only where both sides name one.
 pub(crate) fn is_clients<T>(
-    saved: &DeviceId,
-    covered: u64,
+    snapshot: Option<&State>,
     records: &[Record],
-    client: &DeviceId,
+    client: &Owner,
 ) -> Result<bool, LoadError<T>> {
-    let unnamed = covered == 0
+    let unnamed = snapshot.is_none_or(|snapshot| snapshot.seq == 0)
         && records
             .first()
             .is_some_and(|record| record.seq != 1 || !matches!(record.entry, Entry::Device(_)));
-    let named = records.iter().filter_map(|record| match &record.entry {
+    let devices = records.iter().filter_map(|record| match &record.entry {
         Entry::Device(device) => Some(device),
+        _ => None,
+    });
+    let accounts = records.iter().filter_map(|record| match &record.entry {
+        Entry::Account(account) => Some(account),
         _ => None,
     });
     if unnamed {
@@ -597,9 +640,19 @@ pub(crate) fn is_clients<T>(
             ),
         ))
     } else {
-        Ok(std::iter::once(saved)
-            .chain(named)
-            .all(|device| device == client))
+        let same_device = snapshot
+            .map(|snapshot| &snapshot.device)
+            .into_iter()
+            .chain(devices)
+            .all(|device| *device == client.device);
+        let same_account = client.account.as_ref().is_none_or(|client| {
+            snapshot
+                .and_then(|snapshot| snapshot.account.as_ref())
+                .into_iter()
+                .chain(accounts)
+                .all(|account| account == client)
+        });
+        Ok(same_device && same_account)
     }
 }
 
@@ -626,7 +679,7 @@ const fn readable<T>(version: u32) -> Result<(), LoadError<T>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, FORMAT_VERSION, Record, State};
+    use super::{Entry, FORMAT_VERSION, Owner, Record, State};
     use crate::auth::DeviceId;
     use crate::entities::PageId;
     use crate::fake::id;
@@ -755,7 +808,7 @@ mod tests {
     #[test]
     fn what_earlier_builds_saved_about_saving_still_loads() {
         let snapshot =
-            crate::library::ledger::Ledger::empty(DeviceId::new("a-device")).snapshot(None);
+            crate::library::ledger::Ledger::empty(Owner::named("a-device")).snapshot(None);
         let mut saved = serde_json::to_value(&snapshot).unwrap();
         saved["saves"] = serde_json::Value::Bool(true);
         assert!(read_snapshot(&serde_json::to_vec(&saved).unwrap()).is_ok());
@@ -782,7 +835,7 @@ mod tests {
     #[test]
     fn a_snapshot_and_the_log_entries_are_saved_under_these_names() {
         let snapshot =
-            crate::library::ledger::Ledger::empty(DeviceId::new("a-device")).snapshot(None);
+            crate::library::ledger::Ledger::empty(Owner::named("a-device")).snapshot(None);
         let saved = serde_json::to_value(&snapshot).unwrap();
         assert_eq!(saved["version"], 1);
         let keys: Vec<&str> = saved
@@ -832,6 +885,7 @@ mod tests {
         );
         let names = [
             "Device",
+            "Account",
             "Edit",
             "Synced",
             "Created",

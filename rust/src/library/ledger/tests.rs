@@ -1,9 +1,9 @@
 use super::Ledger;
-use crate::auth::DeviceId;
 use crate::entities::InstallId;
 use crate::entities::{DocumentKind, FileHash, ItemId, Parent};
 use crate::fake::id;
 use crate::library::change::ItemEdit;
+use crate::library::journal::Owner;
 use crate::library::stamp::{Stamp, Stamped, Writer};
 use crate::library::tree::{Item, Tree};
 use std::collections::BTreeMap;
@@ -51,7 +51,7 @@ fn rename(name: &str, millis: u64) -> ItemEdit {
 
 #[test]
 fn an_edit_shows_immediately_and_stays_queued() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("before", Parent::Root, 1))]),
@@ -66,7 +66,7 @@ fn an_edit_shows_immediately_and_stays_queued() {
 
 #[test]
 fn an_id_the_snapshot_dropped_leaves_the_base() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -79,7 +79,7 @@ fn an_id_the_snapshot_dropped_leaves_the_base() {
 
 #[test]
 fn a_queued_edit_to_a_dropped_id_puts_it_back() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -95,7 +95,7 @@ fn a_queued_edit_to_a_dropped_id_puts_it_back() {
 
 #[test]
 fn a_queued_edit_to_an_id_never_seen_applies_to_nothing() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(hash(1), &snapshot(&[]), 0);
     ledger.edit(rename("mine", 5));
     let tidied = ledger.fetched(hash(2), &snapshot(&[]), 0);
@@ -105,7 +105,7 @@ fn a_queued_edit_to_an_id_never_seen_applies_to_nothing() {
 
 #[test]
 fn a_size_that_shrank_is_taken_from_the_account_rather_than_merged() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     let mut big = item("one", Parent::Root, 1);
     big.account_size_bytes = 5_000;
     ledger.fetched(hash(1), &snapshot(&[(id("a"), big)]), 0);
@@ -118,7 +118,7 @@ fn a_size_that_shrank_is_taken_from_the_account_rather_than_merged() {
 
 #[test]
 fn tags_and_file_type_are_taken_from_the_account_on_every_fetch() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -138,7 +138,7 @@ fn tags_and_file_type_are_taken_from_the_account_on_every_fetch() {
 
 #[test]
 fn a_partial_fetch_is_shown_without_touching_the_base() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -160,7 +160,7 @@ fn a_partial_fetch_is_shown_without_touching_the_base() {
 
 #[test]
 fn a_push_sends_a_cut_and_edits_after_it_survive() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -179,7 +179,7 @@ fn a_push_sends_a_cut_and_edits_after_it_survive() {
 
 #[test]
 fn a_fetch_that_already_reflects_a_queued_edit_drops_it() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -199,7 +199,7 @@ fn a_fetch_that_already_reflects_a_queued_edit_drops_it() {
 
 #[test]
 fn a_queued_edit_the_account_left_alone_is_kept_whatever_its_stamp() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -221,7 +221,7 @@ fn a_queued_edit_the_account_left_alone_is_kept_whatever_its_stamp() {
 
 #[test]
 fn state_survives_a_round_trip_through_persistence() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[(id("a"), item("one", Parent::Root, 1))]),
@@ -250,7 +250,7 @@ fn parent_of(ledger: &Ledger, label: &str) -> Parent {
 
 #[test]
 fn a_move_into_a_folder_made_here_is_kept() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     let account = snapshot(&[(id("doc"), item("doc", Parent::Root, 1))]);
     ledger.fetched(hash(1), &account, 0);
     ledger.edit(ItemEdit::Create {
@@ -275,7 +275,7 @@ fn a_move_into_a_folder_made_here_is_kept() {
 /// a move into a trashed folder is sent as asked
 #[test]
 fn a_move_into_a_folder_that_went_to_the_trash_stands() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[
@@ -300,7 +300,7 @@ fn a_move_into_a_folder_that_went_to_the_trash_stands() {
 
 #[test]
 fn a_move_into_a_folder_in_a_cycle_is_kept() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[
@@ -328,7 +328,7 @@ fn a_move_into_a_folder_in_a_cycle_is_kept() {
 /// a move into a folder gone from the account is kept, and the item shown at the root
 #[test]
 fn a_move_into_a_folder_that_is_gone_is_kept_and_shown_stray() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(
         hash(1),
         &snapshot(&[
@@ -405,7 +405,7 @@ proptest::proptest! {
     fn an_edit_projects_as_deriving_everything_again_would(
         edits in proptest::collection::vec((0u8..6, 0usize..6, 0usize..8), 1..40)
     ) {
-        let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+        let mut ledger = Ledger::empty(Owner::named("a-device"));
         ledger.fetched(
             hash(1),
             &snapshot(&[
@@ -442,7 +442,7 @@ proptest::proptest! {
 /// a tree held by a reader does not change with later edits
 #[test]
 fn an_edit_leaves_every_held_tree_as_it_was() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     let items: Vec<_> = (0..500)
         .map(|number| {
             let label = format!("item {number}");
@@ -563,7 +563,7 @@ proptest::proptest! {
     /// a reader applying each delta holds what the library shows, and a held tree stays as it was
     #[test]
     fn deltas_keep_a_reader_in_step(steps in proptest::collection::vec(step(), 1..60)) {
-        let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+        let mut ledger = Ledger::empty(Owner::named("a-device"));
         ledger.fetched(hash(1), &account_of(0), 0);
         let mut reader = Reader::default();
         let mut held: Vec<(Arc<Tree>, Tree)> = Vec::new();
@@ -597,7 +597,7 @@ proptest::proptest! {
 
 #[test]
 fn a_reader_too_far_behind_starts_again() {
-    let mut ledger = Ledger::empty(DeviceId::new("a-device"));
+    let mut ledger = Ledger::empty(Owner::named("a-device"));
     ledger.fetched(hash(1), &account_of(0), 0);
     for millis in 0..300 {
         ledger.edit(rename(&format!("name {millis}"), 10 + millis));

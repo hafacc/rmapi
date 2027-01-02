@@ -766,7 +766,9 @@ fn public_errors_and_handles_are_thread_safe() {
     assert_error::<crate::ValidationErrorKind>();
     assert_error::<crate::auth::TokenError>();
     assert_error::<crate::auth::ConnectCodeError>();
-    assert_error::<crate::auth::OtherDevice>();
+    assert_error::<crate::OtherDevice>();
+    assert_error::<crate::OtherAccount>();
+    assert_error::<crate::SetSessionError>();
     assert_error::<crate::ParseIdError>();
     assert_error::<crate::ParseHashError>();
     assert_error::<NativeError>();

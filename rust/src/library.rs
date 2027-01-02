@@ -12,7 +12,9 @@
 //! it. An app should show it with a warning. Nothing is written to fix its parent.
 //!
 //! A library saves itself through the platform's
-//! [state store](crate::platform::Platform::state); [`load`](Library::load) rebuilds it.
+//! [state store](crate::platform::Platform::state) when it syncs and when
+//! [`save`](Library::save) is called; [`load`](Library::load) rebuilds it. An edit made since
+//! then is lost when the program quits, so call `save` after edits that must survive a quit.
 //! Document bodies and pages, and template definitions, are kept in the platform's
 //! [`Store`](crate::platform::Store).
 //!

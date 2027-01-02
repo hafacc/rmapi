@@ -3,6 +3,7 @@
 use super::document::{ConflictReason, ContentConflict, CopyError, EditableFile};
 use super::ledger::RootBackup;
 use super::report::OverwrittenFields;
+use crate::auth::AccountId;
 use crate::crdt::AuthorError;
 use crate::entities::{BodyKind, FileHash, ItemFile, ItemId, PageId};
 use crate::files::page::blocks::{CrdtId, HEADER_LENGTH, Sequence};
@@ -71,6 +72,27 @@ impl<T: Saved> Saved for Arc<[T]> {
     fn load<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let read = Vec::<In<T>>::deserialize(deserializer)?;
         Ok(read.into_iter().map(|In(value)| value).collect())
+    }
+}
+
+impl<T: Saved> Saved for Option<T> {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_ref().map(Out).serialize(serializer)
+    }
+
+    fn load<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let read = Option::<In<T>>::deserialize(deserializer)?;
+        Ok(read.map(|In(value)| value))
+    }
+}
+
+impl Saved for AccountId {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+
+    fn load<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Cow::<'de, str>::deserialize(deserializer).map(|text| Self::new(&text))
     }
 }
 

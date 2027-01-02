@@ -286,7 +286,7 @@ pub mod views;
 
 pub use auth::{
     AccountId, ConnectCode, ConnectCodeError, DeviceDescription, DeviceId, DeviceToken,
-    OtherDevice, RegisterOptions, SessionToken, TokenError,
+    OtherAccount, OtherDevice, RegisterOptions, SessionToken, SetSessionError, TokenError,
 };
 pub use bytes::Bytes;
 #[cfg(feature = "archive")]

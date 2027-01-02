@@ -10,11 +10,10 @@ use judge::{Verdict, creates, judge_queue, purges};
 use super::change::{ItemEdit, apply};
 use super::document::content_bytes;
 use super::document::{ConflictReason, EditableFile, FileEdits, Kept, Logged, Pending};
-use super::journal::{Entry, FORMAT_VERSION, Journal, Record, State as Snapshot, Synced};
+use super::journal::{Entry, FORMAT_VERSION, Journal, Owner, Record, State as Snapshot, Synced};
 use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
 use super::saved;
 use super::tree::{HashedContent, Item, ItemChange, Tree, same};
-use crate::auth::DeviceId;
 use crate::cache::CacheDump;
 use crate::entities::{FileHash, ItemFile, ItemId, Parent};
 use crate::files::{Content, FileRole};
@@ -257,8 +256,8 @@ impl HeldBack {
 }
 
 impl Ledger {
-    /// a library of nothing, saved under `device`
-    pub(crate) fn empty(device: DeviceId) -> Self {
+    /// a library of nothing, saved under `owner`
+    pub(crate) fn empty(owner: Owner) -> Self {
         Self {
             root_hash: None,
             last_synced_at: None,
@@ -268,7 +267,7 @@ impl Ledger {
             clock: 0,
             derived: Arc::new(Tree::default()),
             shown: Arc::new(Tree::default()),
-            journal: Journal::new(0, Arc::new(Tree::default()), device),
+            journal: Journal::new(0, Arc::new(Tree::default()), owner),
             documents: BTreeMap::new(),
             kept: Vec::new(),
             copies: BTreeMap::new(),
@@ -290,6 +289,10 @@ impl Ledger {
     /// the library a snapshot holds
     pub(crate) fn from_snapshot(snapshot: Snapshot) -> Self {
         let base = Arc::new(snapshot.base);
+        let owner = Owner {
+            device: snapshot.device,
+            account: snapshot.account,
+        };
         let mut ledger = Self {
             root_hash: snapshot.root_hash,
             last_synced_at: snapshot.last_synced_at,
@@ -299,7 +302,7 @@ impl Ledger {
             clock: snapshot.clock,
             derived: Arc::new(Tree::default()),
             shown: Arc::new(Tree::default()),
-            journal: Journal::new(snapshot.seq, base, snapshot.device),
+            journal: Journal::new(snapshot.seq, base, owner),
             documents: BTreeMap::new(),
             kept: snapshot.kept,
             copies: snapshot
@@ -330,7 +333,8 @@ impl Ledger {
         Snapshot {
             version: FORMAT_VERSION,
             seq: self.journal.seq,
-            device: self.journal.device.clone(),
+            device: self.journal.owner.device.clone(),
+            account: self.journal.owner.account.clone(),
             root_hash: self.root_hash,
             last_synced_at: self.last_synced_at,
             base: (*self.base).clone(),
@@ -379,6 +383,7 @@ impl Ledger {
     pub(crate) fn replay(&mut self, record: Record) {
         match record.entry {
             Entry::Device(_) => {}
+            Entry::Account(account) => self.journal.owner.account = Some(account),
             Entry::Edit(change) => {
                 self.clock = self.clock.max(change.stamp().millis);
                 self.changes.push(change);

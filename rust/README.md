@@ -87,20 +87,20 @@ library.
 A template's `definition` reads its `.template` as a `files::Template`, which a sync stores
 so it reads offline, and `put_definition` queues the edits made with its setters.
 
-The library saves itself through the platform's state store.
-Each change adds a record, a sync saves before it sends and after it lands, and now and
-then the records are replaced with a snapshot.
-`save` saves the edits made since the last save without a sync, for an edit that should
-outlast a crash before the next one.
+The library saves itself through the platform's state store, but only when asked: a sync
+saves before it sends and after it lands, and now and then replaces the saved records with a
+snapshot, and `save` saves the edits made since the last save without a sync.
+An edit made since the last sync or save is lost when the program quits, so call `save` after
+edits that must survive a quit.
 `Library::load` rebuilds the library from what was saved.
 `NativePlatform::in_directory(dir, account, options)` keeps blobs in `dir/<account>/blobs` and
 the saved state in `dir/<account>/state`, where `<account>` is
 `DeviceToken::account().storage_name()`, the hex SHA-256 of the account's id, so another
 account signed in on the same directory sees none of it; `NativePlatform::default()` keeps
 both in memory.
-What a library saves belongs to its client's device: `Library::load` with a client of another
-device, as after signing in again, clears it and starts empty, since its unsent edits cannot
-be sent from the new sign-in, and keeps the blobs.
+What a library saves belongs to its client's device and account: `Library::load` with a client
+of another device, or of the same device signed in to another account, clears it and starts
+empty, since its unsent edits cannot be sent from the new sign-in, and keeps the blobs.
 `Library::sign_out` removes what was saved and empties the blob store, and with
 `in_directory` removes the account's directory, so nothing of the account is left.
 Its client forgets the session and device token, so a later request through it, or through a

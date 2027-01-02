@@ -33,7 +33,10 @@ pub use index::{
     RootUpdate, SchemaVersion,
 };
 
-use crate::auth::{DeviceId, DeviceToken, OtherDevice, SessionToken, TokenError};
+use crate::auth::{
+    AccountId, DeviceId, DeviceToken, OtherAccount, OtherDevice, SessionToken, SetSessionError,
+    TokenError,
+};
 use crate::cache::{BlobCache, Cached};
 use crate::coalesce::Coalescer;
 use crate::entities::BodyKind;
@@ -286,6 +289,8 @@ pub enum Broadcast {
 struct Session {
     /// the value of the `Authorization` header, absent until the first session is fetched
     bearer: Option<Arc<str>>,
+    /// the account the client is of, absent until a token names one
+    account: Option<AccountId>,
     /// how many times the token was replaced
     replaced: u64,
     /// how many renewals from the device token failed
@@ -302,12 +307,18 @@ struct Session {
 }
 
 impl Session {
-    fn new(device: &DeviceId, bearer: Option<Arc<str>>, name: &[u8; 32]) -> Self {
+    fn new(
+        device: &DeviceId,
+        account: Option<AccountId>,
+        bearer: Option<Arc<str>>,
+        name: &[u8; 32],
+    ) -> Self {
         let install = InstallId::derive(device, name);
         #[cfg(feature = "library")]
         let library = InstallId::derive_library(device, name);
         Self {
             bearer,
+            account,
             replaced: 0,
             failed_renewals: 0,
             refusal: None,
@@ -315,6 +326,17 @@ impl Session {
             #[cfg(feature = "library")]
             library,
             signed_out: false,
+        }
+    }
+
+    /// send later requests with `token`, unless the library signed out
+    fn replace(&mut self, token: SessionToken) {
+        if !self.signed_out {
+            if self.account.is_none() {
+                self.account = token.account().cloned();
+            }
+            self.bearer = Some(bearer_of(token));
+            self.replaced = self.replaced.wrapping_add(1);
         }
     }
 }
@@ -478,15 +500,17 @@ impl<P: Platform> RawClient<P> {
             device: Mutex::new(Some(device.clone())),
             gate: async_lock::Mutex::new(()),
         };
+        let account = Some(device.account().clone());
         let device = device.device_id().clone();
-        let session = Session::new(&device, None, &name_of(options));
+        let session = Session::new(&device, account, None, &name_of(options));
         Self::with_session(platform, device, session, options, Some(renewal))
     }
 
     /// create a client from a session token, which it cannot renew
     pub fn from_session(platform: P, token: SessionToken, options: &ClientOptions) -> Self {
         let device = token.device_id().clone();
-        let session = Session::new(&device, Some(bearer_of(token)), &name_of(options));
+        let account = token.account().cloned();
+        let session = Session::new(&device, account, Some(bearer_of(token)), &name_of(options));
         Self::with_session(platform, device, session, options, None)
     }
 
@@ -525,19 +549,33 @@ impl<P: Platform> RawClient<P> {
         &self.platform
     }
 
-    /// replace the session token with another of the same device
+    /// replace the session token with another of the same device and account
     ///
     /// Once a library signed out through this client, it ignores the token and returns `Ok`.
     ///
     /// # Errors
-    /// [`OtherDevice`] if `session` names another device, and the old token stays.
-    pub fn set_session(&self, session: SessionToken) -> std::result::Result<(), OtherDevice> {
-        if *session.device_id() == self.device {
-            let mut held = lock(&self.session);
-            if !held.signed_out {
-                held.bearer = Some(bearer_of(session));
-                held.replaced = held.replaced.wrapping_add(1);
+    /// [`SetSessionError`] if `session` names another device, or another account than the
+    /// client's device token, an earlier session or the state of the library loaded named, and
+    /// the old token stays. A token that names no account is taken.
+    pub fn set_session(&self, session: SessionToken) -> std::result::Result<(), SetSessionError> {
+        self.check_device(&session)?;
+        let mut held = lock(&self.session);
+        match (&held.account, session.account()) {
+            (Some(expected), Some(found)) if expected != found => Err(OtherAccount {
+                expected: expected.clone(),
+                found: found.clone(),
             }
+            .into()),
+            _ => {
+                held.replace(session);
+                Ok(())
+            }
+        }
+    }
+
+    /// fail for a session token of another device
+    fn check_device(&self, session: &SessionToken) -> std::result::Result<(), OtherDevice> {
+        if *session.device_id() == self.device {
             Ok(())
         } else {
             Err(OtherDevice {
@@ -608,6 +646,21 @@ impl<P: Platform> RawClient<P> {
     #[must_use]
     pub const fn device_id(&self) -> &DeviceId {
         &self.device
+    }
+
+    /// the account the client is of, if a token has named one
+    #[cfg(feature = "library")]
+    pub(crate) fn account(&self) -> Option<AccountId> {
+        lock(&self.session).account.clone()
+    }
+
+    /// take `account`, which a loaded library was saved for, for the client's if no token has
+    /// named one
+    #[cfg(feature = "library")]
+    pub(crate) fn claim_for(&self, account: &AccountId) {
+        lock(&self.session)
+            .account
+            .get_or_insert_with(|| account.clone());
     }
 
     /// the value of the `Authorization` header, absent before the first session, and the
@@ -700,8 +753,11 @@ impl<P: Platform> RawClient<P> {
             let fetched = crate::auth::fetch(&self.platform, &device, &self.auth_host)
                 .await
                 .and_then(|token| {
-                    self.set_session(token)
-                        .map_err(|other| ValidationErrorKind::SessionDevice(other).into())
+                    self.check_device(&token)
+                        .map_err(ValidationErrorKind::SessionDevice)?;
+                    // fetched with the client's own device token, so of its account
+                    lock(&self.session).replace(token);
+                    Ok(())
                 });
             // only a failure no later fetch would change fails the requests waiting on this
             // one; after no answer or a busy host each fetches in turn

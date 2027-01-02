@@ -2380,6 +2380,100 @@ async fn state_saved_under_another_device_is_cleared_and_the_library_starts_empt
     assert_eq!(reopened.tree().items().count(), 1);
 }
 
+/// a library of `account` on the device `a-device`, loaded from `saved`
+fn loaded_for(account: &str, saved: SavedState) -> Library<TestEnv> {
+    let env = TestEnv::new(FakeCloud::default())
+        .with_state(std::sync::Arc::new(crate::fake::TestState::holding(saved)));
+    let session = crate::fake::session_for("a-device", account);
+    let client = crate::fake::from_session(env, session, &options());
+    Library::load(client, &LibraryOptions::default())
+        .now_or_never()
+        .expect("a load from memory is ready")
+        .unwrap()
+}
+
+#[tokio::test]
+async fn state_saved_for_another_account_on_the_same_device_is_cleared() {
+    let library = loaded_for("auth0|one", SavedState::default());
+    library.root().create_folder("made");
+    library.save().await.unwrap();
+    let log_only = saved_by(&library);
+    library.compact().await.unwrap();
+    let snapshot_only = saved_by(&library);
+    assert!(snapshot_only.snapshot().is_some() && log_only.snapshot().is_none());
+    for saved in [log_only, snapshot_only] {
+        let other = loaded_for("auth0|two", saved.clone());
+        assert_eq!(other.tree().items().count(), 0);
+        assert!(saved_by(&other).is_empty());
+        let same = loaded_for("auth0|one", saved.clone());
+        assert_eq!(same.tree().items().count(), 1);
+        // a client whose account is not known is told by its device alone, and what it saves
+        // stays the account's
+        let unknown = loaded_from("a-device", saved).unwrap();
+        assert_eq!(unknown.tree().items().count(), 1);
+        unknown.compact().await.unwrap();
+        let other = loaded_for("auth0|two", saved_by(&unknown));
+        assert_eq!(other.tree().items().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn state_that_names_no_account_loads_and_is_the_accounts_from_its_next_edit_on() {
+    let earlier = loaded_from("a-device", SavedState::default()).unwrap();
+    earlier.root().create_folder("made");
+    earlier.save().await.unwrap();
+    let log_only = saved_by(&earlier);
+    earlier.compact().await.unwrap();
+    for saved in [log_only, saved_by(&earlier)] {
+        let library = loaded_for("auth0|one", saved);
+        assert_eq!(library.tree().items().count(), 1);
+        library.root().create_folder("another");
+        library.save().await.unwrap();
+        let same = loaded_for("auth0|one", saved_by(&library));
+        assert_eq!(same.tree().items().count(), 2);
+        let other = loaded_for("auth0|two", saved_by(&library));
+        assert_eq!(other.tree().items().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_session_of_another_account_than_the_loaded_state_names_is_refused() {
+    let library = loaded_for("auth0|one", SavedState::default());
+    library.root().create_folder("made");
+    library.save().await.unwrap();
+    let library = loaded_from("a-device", saved_by(&library)).unwrap();
+    let error = library
+        .client()
+        .set_session(crate::fake::session_for("a-device", "auth0|two"))
+        .unwrap_err();
+    assert_matches!(error, crate::SetSessionError::OtherAccount(_));
+    library
+        .client()
+        .set_session(crate::fake::session_for("a-device", "auth0|one"))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn state_is_an_accounts_once_a_later_session_names_it() {
+    for compacted in [false, true] {
+        let library = loaded_from("a-device", SavedState::default()).unwrap();
+        library.root().create_folder("made");
+        library.save().await.unwrap();
+        let session = crate::fake::session_for("a-device", "auth0|one");
+        library.client().set_session(session).unwrap();
+        library.save().await.unwrap();
+        library.root().create_folder("another");
+        library.save().await.unwrap();
+        if compacted {
+            library.compact().await.unwrap();
+        }
+        let same = loaded_for("auth0|one", saved_by(&library));
+        assert_eq!(same.tree().items().count(), 2);
+        let other = loaded_for("auth0|two", saved_by(&library));
+        assert_eq!(other.tree().items().count(), 0);
+    }
+}
+
 #[tokio::test]
 async fn a_load_that_cannot_clear_another_devices_state_gives_the_client_back() {
     let library = loaded_from("phone", SavedState::default()).unwrap();
