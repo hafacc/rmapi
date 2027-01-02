@@ -116,6 +116,37 @@ fn a_page_whose_counters_are_used_up_is_refused_rather_than_wrapped() {
 }
 
 #[test]
+fn a_new_id_is_past_the_ids_an_anchor_names_and_not_the_mark_of_a_line() {
+    let after_anchor_to = |character: CrdtId| {
+        let mut blocks = tablet_blocks();
+        blocks.push((0x01, 1, scene_tree(id(1, 20), LAYER)));
+        blocks.push((0x02, 2, tree_node(id(1, 20), "", true)));
+        blocks.push((
+            0x04,
+            1,
+            group_item(LAYER, id(1, 21), CrdtId::END, CrdtId::END, id(1, 20)),
+        ));
+        let mut page = read(&page(&blocks));
+        for block in &mut page.blocks {
+            if let BlockBody::TreeNode(node) = &mut block.body
+                && let Some(anchor) = &mut node.anchor
+            {
+                anchor.id.value = character;
+            }
+        }
+        let mut page = live(&page);
+        draw(&mut page, OURS, LAYER, At::End, &stroke(1.0))
+            .unwrap()
+            .counter
+    };
+    let (first_line, last_line) = (id(0, (1 << 48) - 2), id(0, (1 << 48) - 1));
+    assert_eq!(after_anchor_to(first_line), 22);
+    assert_eq!(after_anchor_to(last_line), 22);
+    assert_eq!(after_anchor_to(id(1, 30)), 31);
+    assert_eq!(after_anchor_to(id(1, last_line.counter)), 1 << 48);
+}
+
+#[test]
 fn takes_the_slot_its_uuid_prefers_past_any_in_use_and_keeps_the_rest() {
     let point: &[(f32, f32)] = &[(1.0, 1.0)];
     let mut blocks = tablet_blocks();
