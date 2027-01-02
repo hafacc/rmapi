@@ -5,6 +5,27 @@
 //! and by a [`DrawnId`] in every copy. [`blocks`] has the blocks a version 6 file stores, and
 //! the [`CrdtId`](blocks::CrdtId) that names an item in every copy of a page.
 //!
+//! # Ink that moves with the typed text
+//!
+//! A tablet that moves or pastes ink on a page with typed text puts it in a group with an
+//! [`Anchor`](blocks::Anchor) to a line of the text, and stores it from there. A [`Page`] gives
+//! the strokes and highlights of such a group where the tablet shows them, as text above them
+//! grows and shrinks too, and one added with [`At::After`] an item of the group joins it. The
+//! blocks hold what the file stores.
+//!
+//! A group whose character was erased stays on the line that character was on, or goes to the
+//! next if all of that line was erased. The lines are those the tablet's desktop app exports,
+//! but these were not measured:
+//! - characters outside ASCII take an average width, so a paragraph with many may be taken to
+//!   wrap elsewhere, and a group below it to be some lines off
+//! - pairs of characters set closer or wider than their widths are not, so a line that just
+//!   fits may be taken to wrap
+//! - a word longer than a line breaks at the character that does not fit
+//! - the lines of a list paragraph are narrower by its indent
+//! - a kind 1 anchor's `origin_x` is not used, as x is from its character
+//! - a group nested in another is placed from there
+//! - an anchor to a character the text never had moves its group across alone
+//!
 //! # Examples
 //!
 //! Read a page, list its layers and strokes, draw a stroke and write the page.
@@ -25,8 +46,8 @@
 //! }
 //!
 //! let mut edit = page.edit_as(InstallId::parse("0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e")?)?;
-//! let points = [[0_u8; 14]]; // one packed point
-//! let stroke = EncodedStroke::new(Pen::Fineliner2, Color::Black, PointBytes::Packed(&points));
+//! let points = PointBytes::packed(&[0; 14]).unwrap(); // one packed point
+//! let stroke = EncodedStroke::new(Pen::Fineliner2, Color::Black, points);
 //! edit.drawing_layer()?.add_stroke(At::End, &stroke)?;
 //!
 //! let written = page.to_bytes();
@@ -43,6 +64,7 @@ mod extent;
 mod frame;
 mod ids;
 mod layer;
+mod layout;
 mod legacy;
 mod merge;
 mod model;

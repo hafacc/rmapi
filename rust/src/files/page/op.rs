@@ -3,7 +3,7 @@
 use super::codes::{Color, Pen};
 use super::editable::EncodedStroke;
 use super::layer::Highlight;
-use super::model::{PointEncoding, encode_points};
+use super::model::{PointEncoding, Shift, encode_points};
 use super::text::TextWidth;
 use super::v6::Stroke as PageStroke;
 use super::v6::{CrdtId, ParagraphStyle};
@@ -64,14 +64,27 @@ pub(crate) struct StrokeView<'points> {
     pub(crate) thickness_scale: f64,
     pub(crate) starting_length: f32,
     pub(crate) encoding: PointEncoding,
+    /// the points as given, stored moved by `shift`
     pub(crate) points: &'points [u8],
+    pub(crate) shift: Shift,
     pub(crate) timestamp_id: Option<CrdtId>,
     pub(crate) move_id: Option<CrdtId>,
 }
 
 impl StrokeView<'_> {
+    /// the stroke as a node whose items are placed at `node` from where they are stored holds it
+    // a stroke read from a node placed alike keeps its bytes, as the shifts leave none
+    pub(crate) fn stored_in(self, node: Shift) -> Self {
+        Self {
+            shift: self.shift.less(node),
+            ..self
+        }
+    }
+
     /// the stroke with its points copied
     pub(crate) fn to_data(self) -> StrokeData {
+        let mut points = self.points.to_vec();
+        self.shift.encoded(&mut points, self.encoding.point_size());
         StrokeData {
             pen: self.pen,
             color: self.color,
@@ -79,7 +92,7 @@ impl StrokeView<'_> {
             thickness_scale: self.thickness_scale,
             starting_length: self.starting_length,
             encoding: self.encoding,
-            points: self.points.to_vec(),
+            points,
             timestamp_id: self.timestamp_id,
             move_id: self.move_id,
         }
@@ -95,7 +108,8 @@ impl<'points> From<&EncodedStroke<'points>> for StrokeView<'points> {
             thickness_scale: stroke.thickness_scale,
             starting_length: stroke.starting_length,
             encoding: stroke.points.encoding(),
-            points: stroke.points.as_bytes(),
+            points: stroke.points.stored(),
+            shift: stroke.points.shift(),
             timestamp_id: None,
             move_id: None,
         }
@@ -112,6 +126,7 @@ impl<'points> From<&'points StrokeData> for StrokeView<'points> {
             starting_length: stroke.starting_length,
             encoding: stroke.encoding,
             points: &stroke.points,
+            shift: Shift::NONE,
             timestamp_id: stroke.timestamp_id,
             move_id: stroke.move_id,
         }

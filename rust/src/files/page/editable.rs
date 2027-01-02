@@ -8,7 +8,7 @@ use super::legacy::{HeldLegacy, LegacyPage, legacy_version};
 #[cfg(feature = "client")]
 use super::merge::merge_into_blocks;
 use super::merge::{MergeError, MergeSide, ReadSide, merge_read};
-use super::model::{ItemValue, PageModel, PointEncoding, Slot, Slots, Unholdable};
+use super::model::{ItemValue, PageModel, PointEncoding, Shift, Slot, Slots, Unholdable};
 use super::op::{EditOp, StrokeView};
 use super::scene::ResolveError;
 use super::text::{Text, TextBox, TextOffset, TextWidth};
@@ -29,7 +29,8 @@ pub enum At {
     Start,
     /// after every item
     End,
-    /// after an item placed in the same layer, which may be erased
+    /// after an item placed in the same layer, which may be erased, and in its group if it has
+    /// one, which then moves the new item with it
     After(Slot),
 }
 
@@ -106,9 +107,19 @@ const TABLET_BLANK_END: &[u8] = &[
 ];
 
 /// the points of a stroke as encoded bytes
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum PointBytes<'points> {
+///
+/// Points read from a page are placed on it: those a group anchored to the typed text holds
+/// are moved to where the tablet shows them, whatever the file stores.
+#[derive(Debug, Clone, Copy)]
+pub struct PointBytes<'points> {
+    stored: Encoded<'points>,
+    /// how far from `stored` the points are placed
+    shift: Shift,
+}
+
+/// whole points in one of the two encodings
+#[derive(Debug, Clone, Copy)]
+enum Encoded<'points> {
     /// points of 24 bytes, as in a version 1 stroke block
     Float(&'points [[u8; 24]]),
     /// points of 14 bytes, as in a version 2 stroke block
@@ -116,56 +127,85 @@ pub enum PointBytes<'points> {
 }
 
 impl<'points> PointBytes<'points> {
-    /// packed points, or `None` if `bytes` is not a whole number of them
+    const fn unmoved(stored: Encoded<'points>) -> Self {
+        Self {
+            stored,
+            shift: Shift::NONE,
+        }
+    }
+
+    /// packed points of 14 bytes, as in a version 2 stroke block, or `None` if `bytes` is not
+    /// a whole number of them
     #[must_use]
     pub const fn packed(bytes: &'points [u8]) -> Option<Self> {
         match bytes.as_chunks() {
-            (points, []) => Some(Self::Packed(points)),
+            (points, []) => Some(Self::unmoved(Encoded::Packed(points))),
             _ => None,
         }
     }
 
-    /// float points, or `None` if `bytes` is not a whole number of them
+    /// float points of 24 bytes, as in a version 1 stroke block, or `None` if `bytes` is not a
+    /// whole number of them
     #[must_use]
     pub const fn float(bytes: &'points [u8]) -> Option<Self> {
         match bytes.as_chunks() {
-            (points, []) => Some(Self::Float(points)),
+            (points, []) => Some(Self::unmoved(Encoded::Float(points))),
             _ => None,
         }
     }
 
     /// the whole points of `bytes` a page holds in `encoding`
     pub(crate) const fn of(encoding: PointEncoding, bytes: &'points [u8]) -> Self {
-        match encoding {
-            PointEncoding::Float => Self::Float(bytes.as_chunks().0),
-            PointEncoding::Packed => Self::Packed(bytes.as_chunks().0),
-        }
+        Self::unmoved(match encoding {
+            PointEncoding::Float => Encoded::Float(bytes.as_chunks().0),
+            PointEncoding::Packed => Encoded::Packed(bytes.as_chunks().0),
+        })
+    }
+
+    /// these points placed `shift` from where they are stored
+    pub(crate) const fn moved(self, shift: Shift) -> Self {
+        Self { shift, ..self }
+    }
+
+    pub(crate) const fn shift(&self) -> Shift {
+        self.shift
     }
 
     /// how the points are encoded
     #[must_use]
     pub const fn encoding(&self) -> PointEncoding {
-        match self {
-            Self::Float(_) => PointEncoding::Float,
-            Self::Packed(_) => PointEncoding::Packed,
+        match self.stored {
+            Encoded::Float(_) => PointEncoding::Float,
+            Encoded::Packed(_) => PointEncoding::Packed,
         }
     }
 
-    /// the points as bytes
-    #[must_use]
-    pub const fn as_bytes(&self) -> &'points [u8] {
-        match self {
-            Self::Float(points) => points.as_flattened(),
-            Self::Packed(points) => points.as_flattened(),
+    /// the points as stored, before they are placed
+    pub(crate) const fn stored(&self) -> &'points [u8] {
+        match self.stored {
+            Encoded::Float(points) => points.as_flattened(),
+            Encoded::Packed(points) => points.as_flattened(),
+        }
+    }
+
+    /// append the points to `buffer`, encoded as [`encoding`](Self::encoding) says
+    pub fn write_to(&self, buffer: &mut Vec<u8>) {
+        let start = buffer.len();
+        buffer.extend_from_slice(self.stored());
+        if !self.shift.is_none() {
+            self.shift.encoded(
+                buffer.get_mut(start..).unwrap_or_default(),
+                self.encoding().point_size(),
+            );
         }
     }
 
     /// the number of points
     #[must_use]
     pub const fn len(&self) -> usize {
-        match self {
-            Self::Float(points) => points.len(),
-            Self::Packed(points) => points.len(),
+        match self.stored {
+            Encoded::Float(points) => points.len(),
+            Encoded::Packed(points) => points.len(),
         }
     }
 
@@ -183,25 +223,53 @@ impl<'points> PointBytes<'points> {
     }
 }
 
+/// equal if [`write_to`](PointBytes::write_to) writes the same points
+impl PartialEq for PointBytes<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        let encoding = self.encoding();
+        encoding == other.encoding()
+            && if self.shift == other.shift {
+                self.stored() == other.stored()
+            } else {
+                let placed = |points: &PointBytes<'_>| {
+                    let mut bytes = Vec::with_capacity(points.stored().len());
+                    points.write_to(&mut bytes);
+                    bytes
+                };
+                self.len() == other.len() && placed(self) == placed(other)
+            }
+    }
+}
+
+impl Eq for PointBytes<'_> {}
+
 /// the points of [`PointBytes`], decoded one at a time
 struct Decoded<'points>(PointBytes<'points>);
+
+impl Decoded<'_> {
+    fn placed(&self, point: StrokePoint) -> StrokePoint {
+        let (x, y) = self.0.shift.point(point.x, point.y);
+        StrokePoint { x, y, ..point }
+    }
+}
 
 impl Iterator for Decoded<'_> {
     type Item = StrokePoint;
 
     fn next(&mut self) -> Option<StrokePoint> {
-        match &mut self.0 {
-            PointBytes::Float(points) => {
+        let point = match &mut self.0.stored {
+            Encoded::Float(points) => {
                 let (first, rest) = points.split_first()?;
                 *points = rest;
-                Some(float_point(first))
+                float_point(first)
             }
-            PointBytes::Packed(points) => {
+            Encoded::Packed(points) => {
                 let (first, rest) = points.split_first()?;
                 *points = rest;
-                Some(packed_point(first))
+                packed_point(first)
             }
-        }
+        };
+        Some(self.placed(point))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -211,18 +279,19 @@ impl Iterator for Decoded<'_> {
 
 impl DoubleEndedIterator for Decoded<'_> {
     fn next_back(&mut self) -> Option<StrokePoint> {
-        match &mut self.0 {
-            PointBytes::Float(points) => {
+        let point = match &mut self.0.stored {
+            Encoded::Float(points) => {
                 let (last, rest) = points.split_last()?;
                 *points = rest;
-                Some(float_point(last))
+                float_point(last)
             }
-            PointBytes::Packed(points) => {
+            Encoded::Packed(points) => {
                 let (last, rest) = points.split_last()?;
                 *points = rest;
-                Some(packed_point(last))
+                packed_point(last)
             }
-        }
+        };
+        Some(self.placed(point))
     }
 }
 
@@ -415,7 +484,7 @@ pub enum PageChange {
         /// the index
         index: usize,
     },
-    /// a node's shown items were replaced
+    /// a node's shown items were replaced, or moved with the typed text its group is anchored to
     NodeReset {
         /// the node
         node: LayerId,
@@ -627,8 +696,8 @@ enum State {
 /// let mut page = Page::blank(DeviceModel::Rm110);
 /// let mut edit = page.edit_as(InstallId::parse("0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e")?)?;
 /// let mut layer = edit.drawing_layer()?;
-/// let points = [[0_u8; 14]];
-/// let mut drawn = EncodedStroke::new(Pen::Fineliner2, Color::Black, PointBytes::Packed(&points));
+/// let points = PointBytes::packed(&[0; 14]).unwrap();
+/// let mut drawn = EncodedStroke::new(Pen::Fineliner2, Color::Black, points);
 /// drawn.thickness_scale = 2.0;
 /// let stroke = layer.add_stroke(At::End, &drawn)?;
 /// let shown = edit.page().version();
@@ -959,6 +1028,28 @@ impl Page {
         }
     }
 
+    /// place the groups an op may have moved, and record the changes it shows, if they were
+    /// worked out, and then those of the groups that moved
+    fn record_placed(&mut self, mut changes: Option<Vec<PageChange>>) {
+        let moved = self.place_groups();
+        if let Some(changes) = &mut changes {
+            changes.extend(moved);
+        }
+        self.record(changes);
+    }
+
+    /// place the groups the edits since the last call may have moved, returning the changes that
+    /// show those that did
+    fn place_groups(&mut self) -> Vec<PageChange> {
+        self.editable().map_or_else(
+            |_| Vec::new(),
+            |model| {
+                let moved = model.place_groups();
+                model.moved_changes(moved)
+            },
+        )
+    }
+
     /// start a new version that earlier versions get a reset for
     #[cfg(feature = "library")]
     pub(crate) fn show_afresh(&mut self) {
@@ -1119,18 +1210,40 @@ impl Page {
     }
 
     /// apply an op that this page or another copy made, or leave the page unchanged
-    #[cfg(any(feature = "library", test, fuzzing))]
+    #[cfg(any(test, fuzzing))]
     pub(crate) fn apply(&mut self, op: &EditOp) -> Result<(), OpError> {
-        let model = self.editable()?;
-        let changes = model.apply(op, None)?;
-        self.record(changes);
+        let changes = self.editable()?.apply(op, None)?;
+        self.record_placed(changes);
         Ok(())
     }
 
+    /// apply ops in order until one is refused, with the error of that one
+    #[cfg(any(feature = "library", test))]
+    pub(crate) fn replay<E>(
+        &mut self,
+        ops: impl IntoIterator<Item = Result<EditOp, E>>,
+        refused: impl Fn(OpError) -> E,
+    ) -> Result<(), E> {
+        let replayed = ops.into_iter().try_for_each(|op| {
+            let op = op?;
+            let changes = self
+                .editable()
+                .and_then(|model| model.apply(&op, None))
+                .map_err(&refused)?;
+            self.record(changes);
+            Ok(())
+        });
+        // once, as placing them lays out the whole text
+        let moved = self.place_groups();
+        if !moved.is_empty() {
+            self.record(Some(moved));
+        }
+        replayed
+    }
+
     fn apply_own(&mut self, op: EditOp, hint: Option<Vec<PageChange>>) -> Result<EditOp, OpError> {
-        let model = self.editable()?;
-        let changes = model.apply(&op, hint)?;
-        self.record(changes);
+        let changes = self.editable()?.apply(&op, hint)?;
+        self.record_placed(changes);
         Ok(op)
     }
 
@@ -1144,14 +1257,15 @@ impl Page {
         let author = self.author_slot()?;
         let keeps = self.kept_ops.is_some();
         let model = self.editable()?;
-        let (left, right) = model.neighbors(layer, at)?;
+        let node = model.node_at(layer, at);
+        let (left, right) = model.neighbors(node, at)?;
         let id = model.mint(author)?;
-        let stroke = StrokeView::from(stroke);
-        let changes = model.draw(layer, (id, left, right), stroke)?;
+        let stroke = StrokeView::from(stroke).stored_in(model.shift_of(node));
+        let changes = model.draw(node, (id, left, right), stroke)?;
         self.record(Some(changes));
         if keeps {
             self.made(EditOp::AddStroke {
-                node: layer,
+                node,
                 id,
                 left,
                 right,
@@ -1172,11 +1286,13 @@ impl Page {
         // only the first stroke can fail on its own, so checking the room first leaves
         // nothing drawn when one would be refused
         self.editable()?.room_for_strokes(strokes.len())?;
+        // found once, as every later stroke goes in the first one's node
+        let node = self.editable()?.node_at(layer, at);
         let mut at = at;
         let mut drawn: Option<Range<u32>> = None;
         let mut page = 0;
         for stroke in strokes {
-            let slot = self.draw(layer, at, stroke.borrow())?;
+            let slot = self.draw(node, at, stroke.borrow())?;
             at = At::After(slot);
             page = slot.page;
             let first = drawn.map_or(slot.index, |drawn| drawn.start);
@@ -1193,15 +1309,20 @@ impl Page {
         &mut self,
         layer: CrdtId,
         at: At,
-        highlight: Highlight,
+        mut highlight: Highlight,
     ) -> Result<(Slot, EditOp), OpError> {
         let author = self.author_slot()?;
         let model = self.editable()?;
-        let (left, right) = model.neighbors(layer, at)?;
+        let node = model.node_at(layer, at);
+        let (left, right) = model.neighbors(node, at)?;
         let id = model.mint(author)?;
+        let stored = Shift::NONE.less(model.shift_of(node));
+        for rectangle in &mut highlight.rectangles {
+            *rectangle = stored.rectangle(*rectangle);
+        }
         let op = self.apply_own(
             EditOp::AddHighlight {
-                node: layer,
+                node,
                 id,
                 left,
                 right,
@@ -1431,7 +1552,7 @@ impl Page {
                     text: model.text_snapshot(),
                 }]
             });
-            self.record(Some(shown));
+            self.record_placed(Some(shown));
             self.made(op);
         }
         Ok(())
@@ -1537,6 +1658,7 @@ impl Page {
         let Some(ItemValue::Stroke(stroke)) = &item.value else {
             return None;
         };
+        let shift = model.shift_of(item.parent);
         Some(StrokeRef {
             handle,
             id: model.drawn_id(item.id),
@@ -1549,9 +1671,10 @@ impl Page {
                 points: PointBytes::of(
                     PointEncoding::of_version(item.form.current_version),
                     model.points_of(stroke),
-                ),
+                )
+                .moved(shift),
             },
-            bounds: stroke.bounds,
+            bounds: stroke.bounds.map(|bounds| shift.bounds(bounds)),
         })
     }
 
@@ -1565,6 +1688,7 @@ impl Page {
                 handle,
                 id: model.drawn_id(item.id),
                 highlight: &stored.highlight,
+                shift: model.shift_of(item.parent),
             }),
             _ => None,
         }

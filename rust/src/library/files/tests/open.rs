@@ -187,7 +187,7 @@ async fn an_edit_shows_on_the_copy_at_once_and_lands_once_closed() {
         [PageChange::StrokeAdd { node, slot: added, .. }] if *node == drawn_on && *added == slot
     );
     assert_eq!(
-        writer.page.stroke(slot).unwrap().stroke().points.as_bytes(),
+        writer.page.stroke(slot).unwrap().stroke().points.stored(),
         points
     );
     let second = draw(&mut writer.page, layer, 7.0);

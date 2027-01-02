@@ -89,8 +89,8 @@ impl OpenPages {
 /// let tablet = DeviceModel::Rm110;
 /// let page = document.add_page(PagePosition::End).await?;
 /// let mut open = page.open(tablet).await?;
-/// let points = [[0_u8; 14]];
-/// let line = EncodedStroke::new(Pen::Fineliner2, Color::Black, PointBytes::Packed(&points));
+/// let points = PointBytes::packed(&[0; 14]).unwrap();
+/// let line = EncodedStroke::new(Pen::Fineliner2, Color::Black, points);
 /// open.edit()?.drawing_layer()?.add_stroke(At::End, &line)?;
 /// open.edit()?.text().or_create(tablet)?.insert(TextOffset::START, "typed here")?;
 /// open.close().await?;

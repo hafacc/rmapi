@@ -183,11 +183,7 @@ impl<R: LibraryRef> DocumentPage<R> {
         let mut highlights: Vec<PageHighlight> = Vec::new();
         if let Some(page) = self.read().await? {
             for layer in page.layers() {
-                highlights.extend(
-                    layer
-                        .highlights()
-                        .map(|highlight| PageHighlight::drawn(highlight.highlight())),
-                );
+                highlights.extend(layer.highlights().map(PageHighlight::drawn));
             }
         }
         let file = self

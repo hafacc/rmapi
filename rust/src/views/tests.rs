@@ -294,7 +294,9 @@ fn check_read(page: &Page, since: Option<PageVersion>) {
                     held.starting_length.to_bits()
                 );
                 assert_eq!(read.encoding, Some(held.points.encoding()));
-                assert_eq!(read.points, held.points.as_bytes());
+                let mut points = Vec::new();
+                held.points.write_to(&mut points);
+                assert_eq!(read.points, points);
                 assert_eq!(read.bounds, placed.bounds());
             }
             (read, held) => panic!("slot {:?}: read {read:?}, held {held:?}", view.slot),
@@ -303,7 +305,7 @@ fn check_read(page: &Page, since: Option<PageVersion>) {
     for view in &read.highlights {
         let held = page
             .highlight(view.slot)
-            .map(|placed| (placed.id(), placed.highlight().clone()));
+            .map(|placed| (placed.id(), placed.to_highlight()));
         assert_eq!(view.highlight, held);
     }
 }
@@ -319,7 +321,7 @@ fn check_points(drawn: &Drawn, stored: PointBytes<'_>) {
         f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()).to_bits()
     };
     let size = stored.encoding().point_size();
-    let points = stored.as_bytes().chunks_exact(size);
+    let points = stored.stored().chunks_exact(size);
     assert_eq!(points.len(), drawn.points.len());
     for (bytes, [x, y, speed, width, direction, pressure]) in points.zip(&drawn.points) {
         match stored.encoding() {

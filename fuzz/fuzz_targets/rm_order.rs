@@ -19,10 +19,14 @@ const AUTHORS: [&str; 3] = [
     "9f0e2c1a-5b3d-4e6f-8a7b-0c1d2e3f4a5b",
 ];
 
-const POINTS: [[u8; 14]; 1] = [[0; 14]];
+const POINTS: [u8; 14] = [0; 14];
 
 fn stroke() -> EncodedStroke<'static> {
-    let mut stroke = EncodedStroke::new(Pen::Fineliner2, Color::Black, PointBytes::Packed(&POINTS));
+    let mut stroke = EncodedStroke::new(
+        Pen::Fineliner2,
+        Color::Black,
+        PointBytes::packed(&POINTS).expect("whole points"),
+    );
     stroke.thickness_scale = 2.0;
     stroke
 }

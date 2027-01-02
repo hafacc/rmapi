@@ -1,7 +1,7 @@
 //! the [`PageHighlight`] a page's highlights are read as, from either file that holds them
 
 use crate::files::HighlightFragment;
-use crate::files::page::{Color, Highlight, Rectangle};
+use crate::files::page::{Color, HighlightRef, Rectangle};
 
 /// which file a [`PageHighlight`] is from, which says how its rectangles are placed
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,13 +34,13 @@ pub struct PageHighlight {
 
 impl PageHighlight {
     /// a highlight the page's `.rm` file holds
-    pub(crate) fn drawn(highlight: &Highlight) -> Self {
+    pub(crate) fn drawn(highlight: HighlightRef<'_>) -> Self {
         Self {
-            text: highlight.text.clone(),
-            color: highlight.color,
-            start: highlight.start,
-            length: highlight.length,
-            rectangles: highlight.rectangles.clone(),
+            text: highlight.text().to_owned(),
+            color: highlight.color(),
+            start: highlight.start(),
+            length: highlight.length(),
+            rectangles: highlight.rectangles().collect(),
             source: HighlightSource::Page,
         }
     }

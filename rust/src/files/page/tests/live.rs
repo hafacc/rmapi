@@ -155,10 +155,7 @@ fn shown_node(page: &Page, node: CrdtId) -> ShownNode {
                             color: stroke.color,
                             thickness_scale: stroke.thickness_scale,
                             starting_length: stroke.starting_length,
-                            points: decode_points(
-                                stroke.points.as_bytes(),
-                                stroke.points.encoding(),
-                            ),
+                            points: decode_points(stroke.points.stored(), stroke.points.encoding()),
                             timestamp_id: stored.timestamp_id,
                             move_id: stored.move_id,
                             color_rgba: stroke.color_rgba,
@@ -167,7 +164,7 @@ fn shown_node(page: &Page, node: CrdtId) -> ShownNode {
                 }
                 Shown::Highlight(slot) => PlacedItem::Highlight(
                     page.id_of(slot).unwrap(),
-                    page.highlight(slot).unwrap().highlight().clone(),
+                    page.highlight(slot).unwrap().highlight.clone(),
                 ),
                 Shown::Text(slot) => {
                     let model = page.model().unwrap();

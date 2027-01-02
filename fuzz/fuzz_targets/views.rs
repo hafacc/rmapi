@@ -108,14 +108,16 @@ fn reads_back(live: &Page, since: Option<PageVersion>) {
         assert_eq!(view.stroke.is_some(), held.is_some());
         if let (Some(read), Some(held)) = (&view.stroke, held) {
             assert_eq!(read.id, held.id());
-            assert_eq!(read.points, held.stroke().points.as_bytes());
+            let mut points = Vec::new();
+            held.stroke().points.write_to(&mut points);
+            assert_eq!(read.points, points);
             assert_eq!(read.encoding, Some(held.stroke().points.encoding()));
         }
     }
     for view in &read.highlights {
         let held = live
             .highlight(view.slot)
-            .map(|placed| (placed.id(), placed.highlight().clone()));
+            .map(|placed| (placed.id(), placed.to_highlight()));
         assert_eq!(format!("{:?}", view.highlight), format!("{held:?}"));
     }
 }

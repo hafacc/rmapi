@@ -815,11 +815,13 @@ fn a_page_we_make_has_the_fields_of_the_tablets_at_each_setting() {
 }
 
 #[test]
-fn typed_text_in_a_box_at_no_finite_place_reaches_nowhere() {
+fn typed_text_in_a_box_at_no_finite_place_is_taken_to_be_at_the_top() {
     let placed = Page::read(&typed_medium()).unwrap();
     assert!(placed.content_bounds().is_some());
     for hostile in [f64::NAN, f64::INFINITY] {
         let bytes = with_text(&typed_medium(), |text| text.pos_y = hostile);
-        assert_eq!(Page::read(&bytes).unwrap().content_bounds(), None);
+        let bounds = Page::read(&bytes).unwrap().content_bounds().unwrap();
+        assert_eq!(bounds.min_y, 0.0);
+        assert!(bounds.max_y.is_finite(), "{bounds:?}");
     }
 }

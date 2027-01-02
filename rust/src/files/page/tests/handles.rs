@@ -104,12 +104,12 @@ fn a_layer_draws_erases_and_changes_itself() {
     let highlights: Vec<_> = layer.highlights().collect();
     assert_eq!(highlights.len(), 1);
     assert_eq!(highlights[0].slot(), marked);
-    assert_eq!(highlights[0].highlight().text, "word");
+    assert_eq!(highlights[0].text(), "word");
     assert_eq!(page.highlight(marked).unwrap().slot(), marked);
     assert!(page.stroke(marked).is_none());
     let read = page.stroke(first).unwrap();
     assert_eq!(read.slot(), first);
-    assert_eq!(read.stroke().points.as_bytes(), points);
+    assert_eq!(read.stroke().points.stored(), points);
 
     let mut editing = edit(&mut page);
     let mut second = editing.layer(id).unwrap();
@@ -616,7 +616,7 @@ fn a_stroke_read_from_one_page_is_drawn_on_another() {
     let second = layer.add_stroke_from(At::End, read).unwrap();
     for handle in [first, second] {
         let stroke = page.stroke(handle).unwrap().stroke();
-        assert_eq!(stroke.points.as_bytes(), points);
+        assert_eq!(stroke.points.stored(), points);
         assert_eq!(stroke.thickness_scale, 3.0);
     }
 }

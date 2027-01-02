@@ -340,15 +340,20 @@ impl TreeNode {
     }
 }
 
-/// the registers of an anchored node
+/// the registers of a node anchored to a line of the typed text
+///
+/// The coordinates its items store are from `origin_x` and that line's baseline, or as they are
+/// shown on a page with no typed text.
+/// [`Page`](super::Page) gives them placed on the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Anchor {
-    /// the node anchored to
+    /// the character whose line it is anchored to, which may be erased, with
+    /// `0:281474976710654` for the first line and `0:281474976710655` for the last
     pub id: LwwValue<CrdtId>,
-    /// the anchor type
+    /// the anchor type, where `1` counts x from the character's left edge and not `origin_x`
     pub kind: LwwValue<u8>,
-    /// the anchor threshold
+    /// the anchor threshold, which changes nothing in where the node is
     pub threshold: LwwValue<f32>,
     /// the anchor's horizontal origin
     pub origin_x: LwwValue<f32>,
@@ -591,8 +596,8 @@ impl WireHighlight {
 
 /// an axis-aligned rectangle a highlight covers
 ///
-/// One a page's own file holds is placed like a version 6 [`FloatPoint`], x from the page's
-/// center line and y from its top, and one of a `.highlights` file as
+/// One on a [`Page`](super::Page) is placed like its points, x from the page's center line and
+/// y from its top, one in a block as its node's [`Anchor`] says, and one of a `.highlights` file as
 /// [`Transform::highlight_rect`](super::Transform::highlight_rect) says.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rectangle {

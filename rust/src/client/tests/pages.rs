@@ -45,7 +45,7 @@ fn starts(page: &Page) -> Vec<f32> {
     page.layers()
         .flat_map(|layer| layer.strokes())
         .map(|stroke| {
-            let bytes = stroke.stroke().points.as_bytes();
+            let bytes = stroke.stroke().points.stored();
             f32::from_le_bytes(bytes[..4].try_into().unwrap())
         })
         .collect()

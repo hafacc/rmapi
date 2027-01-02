@@ -779,13 +779,15 @@ pub(crate) fn read_page(bytes: &[u8], hash: FileHash) -> Result<Page, CopyError>
 /// the page made by replaying edits on an anchor, whose ops add each install that made them
 pub(crate) fn replay_page(anchor: &[u8], hash: FileHash, ops: &Ops) -> Result<Page, CopyError> {
     let mut page = read_page(anchor, hash)?;
-    for logged in ops {
-        let FileOp::Page(PageOp(bytes)) = &logged.op else {
-            return Err(CopyError::Damaged(hash));
-        };
-        let op = EditOp::from_bytes(bytes).ok_or(CopyError::Damaged(hash))?;
-        page.apply(&op).map_err(|_| CopyError::Damaged(hash))?;
-    }
+    page.replay(
+        ops.iter().map(|logged| match &logged.op {
+            FileOp::Page(PageOp(bytes)) => {
+                EditOp::from_bytes(bytes).ok_or(CopyError::Damaged(hash))
+            }
+            FileOp::Content(_) | FileOp::Template(_) => Err(CopyError::Damaged(hash)),
+        }),
+        |_| CopyError::Damaged(hash),
+    )?;
     Ok(page)
 }
 

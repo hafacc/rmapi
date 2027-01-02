@@ -1464,6 +1464,7 @@ fn writes_an_edited_page() {
     assert_eq!(BlocksPage::read(&bytes).unwrap(), page);
 }
 
+mod anchors;
 mod convergence;
 mod edit;
 mod extent;
@@ -1472,6 +1473,7 @@ mod handles;
 mod legacy;
 mod live;
 pub(crate) mod live_edit;
+mod measured;
 pub(crate) mod merge;
 mod read_errors;
 mod reading_order;
@@ -1533,11 +1535,11 @@ fn a_page_held_from_its_blocks_is_the_page_read_from_its_bytes() {
     use super::model::PageModel;
     let mut drawn = Page::blank(super::DeviceModel::Rm110);
     let install = super::InstallId::parse("0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e").unwrap();
-    let points = [[0u8; 14]];
+    let points = [0u8; 14];
     let stroke = super::EncodedStroke::new(
         Pen::Fineliner2,
         Color::Black,
-        super::PointBytes::Packed(&points),
+        super::PointBytes::packed(&points).unwrap(),
     );
     drawn
         .edit_as(install)

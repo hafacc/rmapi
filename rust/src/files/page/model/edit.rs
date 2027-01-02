@@ -14,9 +14,8 @@ use crate::files::page::op::{EditOp, StrokeView};
 use crate::files::page::scene::{MAX_BLOCKS, Sequence, second_is_newer};
 use crate::files::page::text::centered_x;
 use crate::files::page::v6::{
-    AuthorId, BlockBody, CrdtId, IdKey, LwwValue, SceneInfo, SceneTree, TreeNode, WireString,
+    AuthorId, BlockBody, CrdtId, LwwValue, SceneInfo, SceneTree, TreeNode, WireString,
 };
-use std::collections::BTreeSet;
 
 /// the `(min, current)` versions of a new scene tree block
 const TREE_VERSIONS: (u8, u8) = (1, 1);
@@ -143,6 +142,18 @@ impl PageModel {
         Ok((author, Some(EditOp::Author { author, install })))
     }
 
+    /// the node a new item at `at` in the layer `layer` goes in, which is the group of the item
+    /// it goes after
+    pub(crate) fn node_at(&self, layer: CrdtId, at: At) -> CrdtId {
+        match at {
+            At::Start | At::End => layer,
+            At::After(slot) => self
+                .item(slot)
+                .filter(|item| item.parent != layer && self.holds(layer, slot))
+                .map_or(layer, |item| item.parent),
+        }
+    }
+
     /// the neighbors a new item at `at` in `node` goes between
     pub(crate) fn neighbors(&mut self, node: CrdtId, at: At) -> Result<(CrdtId, CrdtId), OpError> {
         if !self.has_node(node) {
@@ -222,6 +233,9 @@ impl PageModel {
     }
 
     /// apply an op, returning the changes it shows if they were worked out
+    ///
+    /// The groups it may move stay where they were until they are
+    /// [placed](Self::place_groups).
     #[expect(
         clippy::too_many_lines,
         reason = "a match with one arm for each kind of op"
@@ -234,6 +248,15 @@ impl PageModel {
         if adds_blocks(op) && self.blocks.len().saturating_add(MOST_BLOCKS_AN_OP_ADDS) > MAX_BLOCKS
         {
             return Err(OpError::TooLarge);
+        }
+        match op {
+            EditOp::CreateText { .. }
+            | EditOp::Text { .. }
+            | EditOp::ParagraphStyle { .. }
+            | EditOp::TextWidth { .. } => self.unplace_groups(),
+            // a code is no character and moves none, but it can be what a group is anchored to
+            EditOp::Format { id, .. } if self.anchors_to(*id) => self.unplace_groups(),
+            _ => {}
         }
         match op {
             EditOp::Author { author, install } => self
@@ -423,6 +446,9 @@ impl PageModel {
         }
         let points_at = self.points.len();
         self.points.extend_from_slice(stroke.points);
+        let stored = self.points.get_mut(points_at..).unwrap_or_default();
+        stroke.shift.encoded(stored, point_size);
+        let bounds = Bounds::of(stored, stroke.encoding);
         let value = ItemValue::Stroke(StoredStroke {
             pen: stroke.pen,
             color: stroke.color,
@@ -433,7 +459,7 @@ impl PageModel {
             timestamp_id: stroke.timestamp_id,
             move_id: stroke.move_id,
             color_rgba: stroke.color_rgba,
-            bounds: Bounds::of(stroke.points, stroke.encoding),
+            bounds,
         });
         let placed = self.insert_item(
             node,
@@ -549,6 +575,7 @@ impl PageModel {
             slots.push(self.slot_of(*id).ok_or(OpError::ItemNotFound(*id))?);
         }
         let mut changes = Vec::new();
+        let regroup = slots.iter().any(|slot| self.places_node(*slot));
         for slot in slots {
             let Some(item) = self.item(slot) else {
                 continue;
@@ -570,6 +597,9 @@ impl PageModel {
                 node: self.layer_id(node),
                 index,
             });
+        }
+        if regroup {
+            self.find_groups();
         }
         Ok(changes)
     }
@@ -748,18 +778,12 @@ impl PageModel {
         node: CrdtId,
         items: impl IntoIterator<Item = Slot>,
     ) -> Result<Vec<CrdtId>, OpError> {
-        // most items sit in the node itself, which saves walking the nodes nested in it
-        let mut nested: Option<BTreeSet<IdKey>> = None;
         items
             .into_iter()
             .map(|slot| {
                 self.item(slot)
                     .filter(|item| {
-                        item.is_drawn()
-                            && (item.parent == node
-                                || nested
-                                    .get_or_insert_with(|| self.nested_nodes(node))
-                                    .contains(&item.parent.key()))
+                        item.is_drawn() && (item.parent == node || self.is_in(item.parent, node))
                     })
                     .map(|item| item.id)
                     .ok_or(OpError::SlotNotFound(slot))
