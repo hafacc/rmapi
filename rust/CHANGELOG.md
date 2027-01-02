@@ -109,6 +109,9 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   to fetch for reading offline. They include the `.metadata` and `.content` a sync read but did
   not store, which the library shows without the store; leave those out to tell which items
   still miss pages or a body.
+- **Breaking:** with `bindings`, a library buffer of `views::library` gives each document's
+  page count and whether it needs page ids, as `ItemView::page_count` and `needs_page_ids`.
+  Match an `ItemView` with `..`; one can no longer be built outside the crate.
 
 ### Fixed
 
