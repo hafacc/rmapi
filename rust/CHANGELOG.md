@@ -115,6 +115,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
 
 ### Fixed
 
+- A program that calls `define_platform!` links when it holds this release and 0.1 together.
+  Both versions' macros defined functions of the same names.
 - A library never gives a new stroke the id of one it already sent, which lost one of the two.
   It could when the account's first answer after a restart, or after signing out and in again,
   was out of date, or when the account went back to an older copy of the page: the new stroke

@@ -26,8 +26,8 @@ use web_time::{SystemTime, UNIX_EPOCH};
     reason = "the clock and the randomness are functions `define_platform!` defines in another crate"
 )]
 unsafe extern "Rust" {
-    safe fn __rmapi_v0_now_millis() -> u64;
-    safe fn __rmapi_v0_fill_random(bytes: &mut [u8]);
+    safe fn __rmapi_v0_2_now_millis() -> u64;
+    safe fn __rmapi_v0_2_fill_random(bytes: &mut [u8]);
 }
 
 /// the time now, in milliseconds since the unix epoch
@@ -52,7 +52,7 @@ pub fn now_millis() -> u64 {
     }
     #[cfg(not(any(feature = "default-platform", test)))]
     {
-        __rmapi_v0_now_millis()
+        __rmapi_v0_2_now_millis()
     }
 }
 
@@ -80,7 +80,7 @@ pub fn fill_random(bytes: &mut [u8]) {
     }
     #[cfg(not(any(feature = "default-platform", test)))]
     {
-        __rmapi_v0_fill_random(bytes);
+        __rmapi_v0_2_fill_random(bytes);
     }
 }
 
@@ -131,12 +131,12 @@ macro_rules! define_platform {
         $crate::__define_platform_without_default_platform!();
         const _: () = {
             #[unsafe(no_mangle)]
-            fn __rmapi_v0_now_millis() -> u64 {
+            fn __rmapi_v0_2_now_millis() -> u64 {
                 const CLOCK: fn() -> u64 = $clock;
                 CLOCK()
             }
             #[unsafe(no_mangle)]
-            fn __rmapi_v0_fill_random(bytes: &mut [u8]) {
+            fn __rmapi_v0_2_fill_random(bytes: &mut [u8]) {
                 const RAND: fn(&mut [u8]) = $rand;
                 RAND(bytes)
             }
