@@ -1,15 +1,20 @@
 //! templates, listed, read offline, edited, made, moved and purged like other items
 
-use super::{assert_sound, compacted_now, library, reopen, saved_now, synced, this_install};
+use super::{
+    assert_sound, compacted_now, library, reopen, saved_by, saved_now, synced, this_install,
+};
 use crate::entities::{FileHash, ItemId, ItemKind, Parent};
-use crate::fake::{FakeCloud, TestEnv, id};
+use crate::fake::{FakeCloud, TestEnv, Unreachable, id};
 use crate::files::{FileName, FileRole, Metadata, Orientation, Template};
 use crate::library::{
-    EditableFile, Entry, Handles as _, Library, LibraryOptions, Place as _, SyncOutcome,
+    EditableFile, Entry, Handles as _, Library, LibraryOptions, LostReason, Place as _,
+    SyncOptions, SyncOutcome,
 };
 use crate::link::test_platform;
 use crate::platform::{MemoryStore, SavedState, Store};
+use futures_util::future::{Either, select};
 use std::assert_matches;
+use std::pin::pin;
 
 /// add a template `name` to the account, its definition named `name` too
 fn insert_template(cloud: &FakeCloud, name: &str) {
@@ -38,7 +43,7 @@ fn edit_on_account(cloud: &FakeCloud, item: ItemId, at: u64, edit: impl FnOnce(&
 }
 
 /// the library's definition of the template `item`
-async fn definition<B: Store<Error = crate::fake::Unreachable>>(
+async fn definition<B: Store<Error = Unreachable>>(
     library: &Library<TestEnv<B>>,
     item: ItemId,
 ) -> Template {
@@ -983,4 +988,150 @@ async fn a_changed_template_s_content_stub_is_not_read() {
     // the root index, the item's index, its `.metadata` and its `.template`
     assert_eq!(cloud.traffic().blob_reads - before, 4);
     assert_eq!(definition(&library, id("grid")).await.author(), "tablet");
+}
+
+/// a library with a template made while a sync read the account, before it was saved, once the
+/// sync's write is answered, or is not if `killed`
+async fn made_while_reading<'blobs>(
+    cloud: &FakeCloud,
+    blobs: &'blobs MemoryStore<Unreachable>,
+    killed: bool,
+) -> (Library<TestEnv<&'blobs MemoryStore<Unreachable>>>, ItemId) {
+    let library = reopen(
+        cloud,
+        blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    let folder = cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
+    cloud.stall_reads_of(folder);
+    library.root().create_folder("mine");
+    let item;
+    {
+        let options = SyncOptions::default();
+        let sync = pin!(library.sync(&options));
+        let reading = pin!(async {
+            for _ in 0..200 {
+                tokio::task::yield_now().await;
+            }
+        });
+        let Either::Right(((), sync)) = select(sync, reading).await else {
+            panic!("a sync still reading");
+        };
+        let made = Template::new("dots", Orientation::Landscape);
+        item = library
+            .create_template_in(&made, Parent::Root)
+            .await
+            .unwrap()
+            .0;
+        cloud.let_go(folder);
+        if killed {
+            cloud.hold_root_answer();
+            let waits = pin!(cloud.root_write_waits());
+            assert!(matches!(select(sync, waits).await, Either::Right(_)));
+        } else {
+            sync.await.unwrap();
+        }
+    }
+    (library, item)
+}
+
+#[tokio::test]
+async fn a_template_made_while_a_sync_reads_is_sent_whole_by_the_next() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, item) = made_while_reading(&cloud, &blobs, false).await;
+    assert_eq!(cloud.entry(item.text().as_str()), None);
+    assert_eq!(library.unsent(), 2);
+
+    let sent = synced(&library).await;
+    assert_eq!(sent.report().skipped(), []);
+    assert_eq!(account_definition(&cloud, item).name(), "dots");
+    assert_eq!(library.unsent(), 0);
+}
+
+#[tokio::test]
+async fn a_kill_after_a_sync_leaves_no_template_without_its_definition() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, item) = made_while_reading(&cloud, &blobs, true).await;
+    assert_eq!(cloud.entry(item.text().as_str()), None);
+    let saved = saved_by(&library);
+    drop(library);
+    cloud.answer_root_write();
+
+    let again = reopen(
+        &cloud,
+        &blobs,
+        &saved,
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    let report = synced(&again).await.report().clone();
+    assert_eq!(report.skipped(), []);
+}
+
+#[tokio::test]
+async fn a_template_sent_without_its_definition_gets_it_from_the_device_that_made_it() {
+    let cloud = FakeCloud::default();
+    let library = library(&cloud);
+    synced(&library).await;
+    let made = Template::new("dots", Orientation::Landscape);
+    let item = library
+        .create_template_in(&made, Parent::Root)
+        .await
+        .unwrap()
+        .0;
+    // as an earlier version sent it
+    let metadata = Metadata::new_item_at("dots", Parent::Root, ItemKind::Template, 1);
+    let name = item.text();
+    cloud.insert_raw(name.as_str(), &metadata);
+    cloud.remove_file_ending(name.as_str(), ".template");
+
+    let sent = synced(&library).await;
+    assert_eq!(sent.report().skipped(), []);
+    assert_eq!(account_definition(&cloud, item).name(), "dots");
+    assert_eq!(library.unsent(), 0);
+    synced(&library).await;
+    assert_eq!(definition(&library, item).await.name(), "dots");
+}
+
+#[tokio::test]
+async fn a_template_whose_definition_the_store_lost_is_given_up() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let library = reopen(
+        &cloud,
+        &blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    let made = Template::new("dots", Orientation::Landscape);
+    let item = library
+        .create_template_in(&made, Parent::Root)
+        .await
+        .unwrap()
+        .0;
+    library.root().create_folder("mine");
+    blobs.clear().await.unwrap();
+
+    let sent = synced(&library).await;
+    assert_eq!(cloud.entry(item.text().as_str()), None);
+    let lost: Vec<_> = sent.report().lost_edits().iter().collect();
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert_eq!((lost[0].id(), lost[0].reason()), (item, LostReason::NoBody));
+    assert_eq!(sent.report().skipped(), []);
+    assert!(library.template(item).is_none());
+    assert_eq!(library.unsent(), 0);
+    let names: Vec<_> = cloud
+        .named_items()
+        .into_iter()
+        .map(|named| named.1)
+        .collect();
+    assert_eq!(names, ["mine"], "every other edit goes");
+    assert_eq!(synced(&library).await.report().skipped(), []);
 }

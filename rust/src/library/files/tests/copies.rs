@@ -3,6 +3,7 @@
 use super::pages::seed;
 use crate::entities::{FileHash, ItemId, ItemKind, PageId, Parent};
 use crate::fake::{FakeCloud, TestEnv, Unreachable, id};
+use crate::files::edit::PageSlot;
 use crate::files::page::{DeviceModel, Page};
 use crate::files::{
     Content, ContentEditError, CopyRefused, DocumentEditError, Metadata, PagePosition,
@@ -17,9 +18,12 @@ use crate::library::{
     LibraryOptions, SyncOptions,
 };
 use crate::platform::{MemoryStore, Platform as _, SavedState, Store};
+use crate::poison::lock;
 use crate::test_support::{insert_notebook, notebook, register};
+use futures_util::future::{Either, select};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::pin::pin;
 
 /// put a document of `content` in the account, with a `.rm` file for each of `drawn`
 fn insert_document(
@@ -689,6 +693,200 @@ async fn a_copy_merged_into_a_new_content_is_kept_back_with_it_too() {
     assert!(kept.contains(&EditableFile::Page(copy)), "{kept:?}");
 }
 
+/// a library with a page of ink copied into a target document, over the store `blobs`
+async fn with_a_copy<'blobs>(
+    cloud: &FakeCloud,
+    blobs: &'blobs MemoryStore<Unreachable>,
+) -> (
+    Library<TestEnv<&'blobs MemoryStore<Unreachable>>>,
+    ItemId,
+    PageId,
+) {
+    let source = insert_notebook(cloud, "source", &[("s0", Some(seed()))]);
+    let target = insert_notebook(cloud, "target", &[("t0", None)]);
+    let library = reopen(
+        cloud,
+        blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    let from = pages_of(&library, source).await;
+    let copy = library
+        .document(target)
+        .unwrap()
+        .copy_pages(&from, PagePosition::End)
+        .await
+        .unwrap()
+        .next()
+        .unwrap()
+        .listed_id();
+    (library, target, copy)
+}
+
+/// sync `library`, making `edit` once the sync has saved and is reading the account
+async fn synced_editing<B: Store<Error = Unreachable>>(
+    cloud: &FakeCloud,
+    library: &Library<TestEnv<B>>,
+    edit: impl Future<Output = ()>,
+) {
+    let folder = cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
+    cloud.stall_reads_of(folder);
+    let options = SyncOptions::default();
+    let sync = pin!(library.sync(&options));
+    let reading = pin!(async {
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+    });
+    let Either::Right(((), sync)) = select(sync, reading).await else {
+        panic!("a sync still reading");
+    };
+    edit.await;
+    cloud.let_go(folder);
+    sync.await.unwrap();
+}
+
+/// the ink of `page` that the account holds in `document`
+fn account_ink(cloud: &FakeCloud, document: ItemId, page: PageId) -> Option<Vec<u8>> {
+    cloud.file(document.text().as_str(), &format!("{document}/{page}.rm"))
+}
+
+#[tokio::test]
+async fn a_copy_drawn_on_while_a_sync_reads_is_not_listed_before_its_ink_is_sent() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, target, copy) = with_a_copy(&cloud, &blobs).await;
+    library.rename(target, "renamed").unwrap();
+    synced_editing(&cloud, &library, async {
+        let document = library.document(target).unwrap();
+        let page = document.page(copy).await.unwrap().unwrap();
+        let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("added").unwrap();
+        open.close().await.unwrap();
+    })
+    .await;
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0")]);
+    assert_eq!(account_ink(&cloud, target, copy), None);
+    let metadata = cloud.metadata(target.text().as_str()).unwrap();
+    assert_eq!(metadata.name(), "renamed", "every other edit goes");
+    assert!(library.unsent() > 0);
+
+    let outcome = synced(&library).await;
+    assert_eq!(outcome.report().conflicts(), []);
+    assert_eq!(library.unsent(), 0);
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), copy]);
+    let ink = account_ink(&cloud, target, copy).expect("the ink of the copy");
+    let read = Page::read(&ink).unwrap();
+    assert!(read.layers().any(|layer| layer.name() == "added"));
+}
+
+#[tokio::test]
+async fn the_ink_of_a_copy_waits_for_a_content_edited_while_a_sync_reads() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, target, copy) = with_a_copy(&cloud, &blobs).await;
+    // a sync that reads another device's change and fails to write, then an edit onto it
+    cloud.edit_content(target.text().as_str(), |content| {
+        content["coverPageNumber"] = json!(0);
+    });
+    cloud.refuse_races_with(400, "no");
+    cloud.steal_races(1);
+    library.sync(&SyncOptions::default()).await.unwrap_err();
+    synced_editing(&cloud, &library, async {
+        library.add_tag(target, "later").await.unwrap();
+    })
+    .await;
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0")]);
+    assert_eq!(account_ink(&cloud, target, copy), None);
+    assert!(library.unsent() > 0);
+
+    synced(&library).await;
+    assert_eq!(library.unsent(), 0);
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), copy]);
+    assert!(account_ink(&cloud, target, copy).is_some());
+}
+
+#[tokio::test]
+async fn the_ink_of_an_added_page_waits_for_a_content_edited_while_a_sync_reads() {
+    let cloud = FakeCloud::default();
+    let target = insert_notebook(&cloud, "target", &[("t0", None)]);
+    let library = library(&cloud);
+    synced(&library).await;
+    let document = library.document(target).unwrap();
+    let page = document.add_page(PagePosition::End).await.unwrap();
+    let added = page.listed_id();
+    let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+    open.edit().unwrap().add_layer("added").unwrap();
+    open.close().await.unwrap();
+    // a sync that reads another device's change and fails to write, then an edit onto it
+    cloud.edit_content(target.text().as_str(), |content| {
+        content["coverPageNumber"] = json!(0);
+    });
+    cloud.refuse_races_with(400, "no");
+    cloud.steal_races(1);
+    library.sync(&SyncOptions::default()).await.unwrap_err();
+    synced_editing(&cloud, &library, async {
+        library.add_tag(target, "later").await.unwrap();
+    })
+    .await;
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0")]);
+    assert_eq!(account_ink(&cloud, target, added), None);
+
+    synced(&library).await;
+    assert_eq!(library.unsent(), 0);
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), added]);
+    assert!(account_ink(&cloud, target, added).is_some());
+}
+
+#[tokio::test]
+async fn syncing_until_sent_goes_on_to_send_a_copy_that_a_pass_held_back() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, target, copy) = with_a_copy(&cloud, &blobs).await;
+    let folder = cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
+    cloud.stall_reads_of(folder);
+    let editing = async {
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        let document = library.document(target).unwrap();
+        let page = document.page(copy).await.unwrap().unwrap();
+        let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("added").unwrap();
+        open.close().await.unwrap();
+        cloud.let_go(folder);
+    };
+    let sending = library.sync_until_sent(std::time::Duration::from_secs(60));
+    let (sent, ()) = futures_util::future::join(sending, editing).await;
+    sent.unwrap();
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), copy]);
+    assert!(account_ink(&cloud, target, copy).is_some());
+}
+
+#[tokio::test]
+async fn a_content_is_kept_back_with_a_copy_whose_ink_is_lost() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let (library, target, copy) = with_a_copy(&cloud, &blobs).await;
+    library.rename(target, "renamed").unwrap();
+    // every blob but the ink of the copy
+    let content = lock(&library.state).ledger.documents[&(target, EditableFile::Content)].anchor;
+    blobs.retain(&[content].into()).await.unwrap();
+
+    let outcome = synced(&library).await;
+    let conflicts = outcome.report().conflicts();
+    let kept: Vec<_> = conflicts.iter().map(FileConflict::file).collect();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(kept.contains(&EditableFile::Content) && kept.contains(&EditableFile::Page(copy)));
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0")]);
+    assert_eq!(account_ink(&cloud, target, copy), None);
+    let metadata = cloud.metadata(target.text().as_str()).unwrap();
+    assert_eq!(metadata.name(), "renamed", "every other edit goes");
+    assert_eq!(library.unsent(), 0);
+}
+
 /// the pages of the document `id` of `library`
 async fn pages_of<B: Store<Error = Unreachable>>(
     library: &Library<TestEnv<B>>,
@@ -795,4 +993,268 @@ async fn a_copy_takes_the_edits_of_a_page_closed() {
         .unwrap();
     let read = copies.next().unwrap().read().await.unwrap().unwrap();
     assert!(read.layers().any(|layer| layer.name() == "added"));
+}
+
+#[tokio::test]
+async fn the_ink_of_an_added_page_that_a_list_changed_elsewhere_leaves_out_is_kept() {
+    let cloud = FakeCloud::default();
+    let mut content = notebook(&[]);
+    let fields = content.as_object_mut().unwrap();
+    fields.remove("cPages");
+    fields.insert(
+        "pages".to_owned(),
+        json!([PageId::named("t0"), PageId::named("t1")]),
+    );
+    fields.insert("pageCount".to_owned(), json!(2));
+    let doc = insert_document(&cloud, "listed", &content, &[]);
+    let library = library(&cloud);
+    synced(&library).await;
+
+    let document = library.document(doc).unwrap();
+    let after = PageSlot::After(PageId::named("t1"));
+    let (added, _) = library.add_page_shown(doc, after).await.unwrap();
+    let page = document.page(added).await.unwrap().unwrap();
+    let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+    open.edit().unwrap().add_layer("ink").unwrap();
+    open.close().await.unwrap();
+    cloud.edit_content(doc.text().as_str(), |content| {
+        content["pages"] = json!([PageId::named("t0")]);
+        content["pageCount"] = json!(1);
+    });
+
+    synced(&library).await;
+    assert_sound(&cloud);
+    let listed = account_pages(&cloud, &doc).contains(&added);
+    let kept = library.kept_conflicts();
+    assert!(
+        listed
+            || kept
+                .iter()
+                .any(|kept| kept.file() == EditableFile::Page(added)),
+        "the ink is neither listed nor kept"
+    );
+}
+
+#[tokio::test]
+async fn ink_on_a_page_another_device_deletes_before_it_is_sent_is_kept() {
+    for plain in [false, true] {
+        let cloud = FakeCloud::default();
+        let mut content = notebook(&["p0", "p1"]);
+        if plain {
+            let fields = content.as_object_mut().unwrap();
+            fields.remove("cPages");
+            let listed = json!([PageId::named("p0"), PageId::named("p1")]);
+            fields.insert("pages".to_owned(), listed);
+            fields.insert("pageCount".to_owned(), json!(2));
+        }
+        let doc = insert_document(&cloud, "notes", &content, &[("p1", &seed())]);
+        let library = library(&cloud);
+        synced(&library).await;
+        let page = PageId::named("p1");
+        let document = library.document(doc).unwrap();
+        let drawn = document.page(page).await.unwrap().unwrap();
+        let mut open = drawn.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("ink").unwrap();
+        open.close().await.unwrap();
+        cloud.edit_content(doc.text().as_str(), |content| {
+            if plain {
+                content["pages"] = json!([PageId::named("p0")]);
+                content["pageCount"] = json!(1);
+            } else {
+                let deleted = json!({ "timestamp": "2:9", "value": 1 });
+                content["cPages"]["pages"][1]["deleted"] = deleted;
+            }
+        });
+
+        let outcome = synced(&library).await;
+        let [conflict] = outcome.report().conflicts.as_slice() else {
+            panic!("{plain}: {outcome:?}")
+        };
+        assert_eq!(conflict.file(), EditableFile::Page(page));
+        assert_eq!(*conflict.reason(), ConflictReason::PageDeleted);
+        let bytes = library.conflict_bytes(conflict).await.unwrap();
+        let kept = Page::read(&bytes).unwrap();
+        assert!(kept.layers().any(|layer| layer.name() == "ink"));
+        assert_eq!(
+            cloud
+                .file(doc.text().as_str(), &format!("{doc}/{page}.rm"))
+                .unwrap(),
+            seed()
+        );
+    }
+}
+
+#[tokio::test]
+async fn ink_on_a_page_another_device_deletes_is_kept_though_a_page_is_copied_in_meanwhile() {
+    let cloud = FakeCloud::default();
+    let blobs = MemoryStore::new();
+    let source = insert_notebook(&cloud, "source", &[("s0", Some(seed()))]);
+    let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", Some(seed()))]);
+    let library = reopen(
+        &cloud,
+        &blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    let page = PageId::named("p1");
+    let document = library.document(doc).unwrap();
+    let drawn = document.page(page).await.unwrap().unwrap();
+    let mut open = drawn.open(DeviceModel::Rm110).await.unwrap();
+    open.edit().unwrap().add_layer("ink").unwrap();
+    open.close().await.unwrap();
+    cloud.edit_content(doc.text().as_str(), |content| {
+        content["cPages"]["pages"][1]["deleted"] = json!({ "timestamp": "2:9", "value": 1 });
+    });
+
+    let from = pages_of(&library, source).await;
+    synced_editing(&cloud, &library, async {
+        let copied = document.copy_pages(&from, PagePosition::End).await;
+        assert_eq!(copied.unwrap().count(), 1);
+    })
+    .await;
+    assert_eq!(account_ink(&cloud, doc, page), Some(seed()));
+
+    let outcome = synced(&library).await;
+    let [conflict] = outcome.report().conflicts() else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(conflict.file(), EditableFile::Page(page));
+    assert_eq!(*conflict.reason(), ConflictReason::PageDeleted);
+    assert_eq!(account_ink(&cloud, doc, page), Some(seed()));
+    assert_eq!(library.unsent(), 0);
+    assert_eq!(account_pages(&cloud, &doc).len(), 2);
+}
+
+#[tokio::test]
+async fn ink_on_a_page_taken_out_and_put_back_while_a_sync_reads_is_sent() {
+    for until_sent in [false, true] {
+        let cloud = FakeCloud::default();
+        let mut content = notebook(&[]);
+        let both = [PageId::named("p0"), PageId::named("p1")];
+        let fields = content.as_object_mut().unwrap();
+        fields.remove("cPages");
+        fields.insert("pages".to_owned(), json!(both));
+        fields.insert("pageCount".to_owned(), json!(2));
+        let doc = insert_document(&cloud, "notes", &content, &[("p1", &seed())]);
+        let library = library(&cloud);
+        synced(&library).await;
+        let [kept, page] = both;
+        let document = library.document(doc).unwrap();
+        let drawn = document.page(page).await.unwrap().unwrap();
+        let mut open = drawn.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("ink").unwrap();
+        open.close().await.unwrap();
+        library.set_pages(doc, &[kept]).await.unwrap();
+
+        let put_back = async {
+            library.set_pages(doc, &both).await.unwrap();
+        };
+        if until_sent {
+            let folder = cloud.insert_item(id("folder").text().as_str(), "papers", Parent::Root);
+            cloud.stall_reads_of(folder);
+            let editing = async {
+                for _ in 0..200 {
+                    tokio::task::yield_now().await;
+                }
+                put_back.await;
+                cloud.let_go(folder);
+            };
+            let sending = library.sync_until_sent(std::time::Duration::from_secs(60));
+            let (sent, ()) = futures_util::future::join(sending, editing).await;
+            sent.unwrap();
+        } else {
+            synced_editing(&cloud, &library, put_back).await;
+            assert_eq!(account_pages(&cloud, &doc), [kept], "the page is out first");
+            assert!(library.unsent() > 0);
+            synced(&library).await;
+        }
+
+        let ink = Page::read(&account_ink(&cloud, doc, page).unwrap()).unwrap();
+        assert!(
+            ink.layers().any(|layer| layer.name() == "ink"),
+            "the ink is lost, until sent: {until_sent}"
+        );
+        synced(&library).await;
+        assert_eq!(account_pages(&cloud, &doc), both);
+        assert_eq!(library.kept_conflicts(), []);
+        assert_eq!(library.unsent(), 0);
+        assert_sound(&cloud);
+    }
+}
+
+#[tokio::test]
+async fn ink_waits_for_its_list_though_the_account_holds_an_unlisted_page_of_its_id() {
+    let cloud = FakeCloud::default();
+    let target = insert_notebook(&cloud, "target", &[("t0", None)]);
+    let library = library(&cloud);
+    synced(&library).await;
+    let document = library.document(target).unwrap();
+    let page = document.add_page(PagePosition::End).await.unwrap();
+    let added = page.listed_id();
+    let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+    open.edit().unwrap().add_layer("added").unwrap();
+    open.close().await.unwrap();
+    // the ink an earlier version sent before the list
+    let file = format!("{target}/{added}.rm");
+    let blank = Page::empty().to_bytes();
+    cloud.put_file(target.text().as_str(), &file, blank.clone(), 1);
+    // a sync that reads another device's change and fails to write, then an edit onto it
+    cloud.edit_content(target.text().as_str(), |content| {
+        content["coverPageNumber"] = json!(0);
+    });
+    cloud.refuse_races_with(400, "no");
+    cloud.steal_races(1);
+    library.sync(&SyncOptions::default()).await.unwrap_err();
+    synced_editing(&cloud, &library, async {
+        library.add_tag(target, "later").await.unwrap();
+    })
+    .await;
+    assert_eq!(account_ink(&cloud, target, added), Some(blank));
+    assert_eq!(library.kept_conflicts(), []);
+
+    synced(&library).await;
+    assert_eq!(library.unsent(), 0);
+    assert_eq!(library.kept_conflicts(), []);
+    assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), added]);
+    let ink = Page::read(&account_ink(&cloud, target, added).unwrap()).unwrap();
+    assert!(ink.layers().any(|layer| layer.name() == "added"));
+}
+
+#[tokio::test]
+async fn the_ink_drawn_on_an_added_page_while_a_sync_leaves_it_out_is_kept() {
+    let cloud = FakeCloud::default();
+    let mut content = notebook(&[]);
+    let fields = content.as_object_mut().unwrap();
+    fields.remove("cPages");
+    fields.insert("pages".to_owned(), json!([PageId::named("t0")]));
+    fields.insert("pageCount".to_owned(), json!(1));
+    let doc = insert_document(&cloud, "listed", &content, &[]);
+    let library = library(&cloud);
+    synced(&library).await;
+
+    let document = library.document(doc).unwrap();
+    let after = PageSlot::After(PageId::named("t0"));
+    let (added, _) = library.add_page_shown(doc, after).await.unwrap();
+    content["pages"] = json!([PageId::named("t1"), PageId::named("t0")]);
+    let bytes = serde_json::to_vec(&content).unwrap();
+    let later = crate::now_millis() + 5_000;
+    cloud.put_file(doc.text().as_str(), &format!("{doc}.content"), bytes, later);
+    synced_editing(&cloud, &library, async {
+        let page = document.page(added).await.unwrap().unwrap();
+        let mut open = page.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("ink").unwrap();
+        open.close().await.unwrap();
+    })
+    .await;
+
+    synced(&library).await;
+    assert_sound(&cloud);
+    let listed = account_pages(&cloud, &doc).contains(&added);
+    let mut kept = library.kept_conflicts().into_iter();
+    assert!(
+        listed || kept.any(|kept| kept.file() == EditableFile::Page(added)),
+        "the ink is neither listed nor kept"
+    );
 }

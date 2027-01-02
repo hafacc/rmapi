@@ -5,7 +5,7 @@
 
 use super::tests::folders;
 use super::tree::Tree;
-use super::{ContentError, Library};
+use super::{ConflictReason, ContentError, EditableFile, Library};
 use crate::entities::InstallId;
 use crate::entities::{FileHash, ItemId, PageId, Parent};
 use crate::fake::Unreachable;
@@ -930,11 +930,16 @@ impl World {
                 assert_eq!(shown, account, "replica {} shows page {page}", replica.at);
             }
             for copy in library.kept_conflicts() {
-                // two known limits are a contradictory merge order and a renumbered install
+                let deleted = matches!(copy.reason, ConflictReason::PageDeleted)
+                    && copy.file.page().is_some_and(|page| !pages.contains(&page));
+                // beside ink on a page another replica deleted, two known limits are a
+                // contradictory merge order and a renumbered install
                 assert!(
-                    copy.reason
-                        .to_string()
-                        .starts_with("the merged page does not resolve")
+                    deleted
+                        || copy
+                            .reason
+                            .to_string()
+                            .starts_with("the merged page does not resolve")
                         || copy
                             .reason
                             .to_string()
@@ -944,7 +949,7 @@ impl World {
                     copy.file,
                     copy.reason
                 );
-                if copy.file == super::EditableFile::Page(PageId::named("p0")) {
+                if copy.file == EditableFile::Page(PageId::named("p0")) {
                     let bytes = library
                         .conflict_bytes(&copy)
                         .await

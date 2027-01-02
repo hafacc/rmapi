@@ -14,6 +14,7 @@ use super::journal::{Entry, FORMAT_VERSION, Journal, Owner, Record, State as Sna
 use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
 use super::saved;
 use super::tree::{HashedContent, Item, ItemChange, Tree, same};
+use super::units::Unit;
 use crate::cache::CacheDump;
 use crate::entities::{FileHash, ItemFile, ItemId, PageId, Parent};
 use crate::files::{Content, FileRole};
@@ -91,6 +92,9 @@ pub(crate) struct SentCopies {
 pub(crate) enum FileResult {
     /// the account holds the edits
     Landed,
+    /// the edits are ink on a page the staged `.content` edits took out, which goes with it
+    /// unless a later edit may have put the page back
+    Dropped,
     /// the edits were not sent and go into a conflict copy
     Kept(ConflictReason),
 }
@@ -106,15 +110,20 @@ pub(crate) struct Staged {
     pub(crate) cut: usize,
     /// the document files with edits, as they were when staged
     pub(crate) files: Vec<Pending>,
+    /// which of those go together or not at all
+    pub(crate) units: Vec<Unit>,
     /// the [position](Ledger::edits) of the last local edit this covers
     pub(crate) at: u64,
     /// the position of the first document file edit left out for being unsaved, if any
     pub(crate) held: Option<u64>,
-    /// the items whose edits are left out because the fetch could not read them
+    /// the items whose edits are left out, as the fetch could not read them or a file they
+    /// cannot be made without is unsaved
     pub(crate) withheld: HashSet<ItemId>,
+    /// the items with a document file edit left out
+    waiting: HashSet<ItemId>,
     /// the position of the first queued edit of each item with one
     first_edits: BTreeMap<ItemId, u64>,
-    /// the position of the first edit left out for its item being unreadable, if any
+    /// the position of the first edit left out with its item, if any
     withheld_from: Option<u64>,
 }
 
@@ -137,10 +146,10 @@ impl Staged {
     /// leave out the edits of `skipped`, the items the fetch could not read
     pub(crate) fn withholding(mut self, skipped: &[ItemId]) -> Self {
         if !skipped.is_empty() {
-            self.withheld_from = skipped
+            let first = skipped
                 .iter()
-                .filter_map(|id| self.first_edits.get(id).copied())
-                .min();
+                .filter_map(|id| self.first_edits.get(id).copied());
+            self.withheld_from = first.chain(self.withheld_from).min();
             let snapshot = Arc::make_mut(&mut self.snapshot);
             for id in skipped {
                 match self.base.get_arc(*id) {
@@ -149,9 +158,16 @@ impl Staged {
                 }
             }
             self.files.retain(|pending| !skipped.contains(&pending.id));
-            self.withheld = skipped.iter().copied().collect();
+            self.withheld.extend(skipped);
         }
         self
+    }
+
+    /// whether the whole `.template` of the template `id` is staged
+    pub(crate) fn sends_definition(&self, id: ItemId) -> bool {
+        self.files
+            .iter()
+            .any(|pending| pending.id == id && pending.file == EditableFile::Template)
     }
 }
 
@@ -632,6 +648,18 @@ impl Ledger {
             .collect();
         self.created.retain(|id, _| !gone.contains(id));
         self.give_up(&gone, &Lost::NoBody, &ConflictReason::Purged)
+    }
+
+    /// give up the templates made here whose definitions are kept as conflicts, each for its
+    /// reason
+    pub(crate) fn abandon_templates(&mut self, templates: Vec<(ItemId, ConflictReason)>) -> Tidied {
+        let mut tidied = Tidied::default();
+        for (id, reason) in templates {
+            let given_up = self.give_up(&HashSet::from([id]), &Lost::NoBody, &reason);
+            tidied.lost.extend(given_up.lost);
+            tidied.conflicts.extend(given_up.conflicts);
+        }
+        tidied
     }
 
     /// drop the queued edits of `ids` as `lost`, and keep their document files with their
@@ -1366,37 +1394,83 @@ impl Ledger {
         self.changes = kept;
     }
 
+    /// what there is to send, less the edits not saved and each [`Unit`] with such an edit in it
+    ///
+    /// The next save releases what this leaves out. A unit that is staged is kept together
+    /// once its files are merged by [`Settled::keep_lists_of_lost_pages`] and [`Settled::unmade`].
+    ///
+    /// [`Settled::keep_lists_of_lost_pages`]: super::files::Settled::keep_lists_of_lost_pages
+    /// [`Settled::unmade`]: super::files::Settled::unmade
     pub(crate) fn stage(&mut self) -> Staged {
         let held = self.held();
-        let files: Vec<Pending> = self
-            .pending_files()
-            .into_iter()
-            .filter_map(|mut pending| {
-                let key = (pending.id, pending.file);
-                match self.unsaved_files.get(&key) {
-                    Some(unsaved) if unsaved.anchor.is_some() || unsaved.from == 0 => None,
-                    Some(unsaved) => {
-                        pending.edits.ops.truncate(unsaved.from);
-                        Some(pending)
-                    }
-                    None => Some(pending),
+        let mut unsaved: HashSet<FileKey> = HashSet::new();
+        let mut files: Vec<Pending> = Vec::with_capacity(self.documents.len());
+        for mut pending in self.pending_files() {
+            let key = (pending.id, pending.file);
+            match self.unsaved_files.get(&key) {
+                Some(edits) if edits.anchor.is_some() || edits.from == 0 => {
+                    unsaved.insert(key);
+                    continue;
                 }
-            })
-            .collect();
+                Some(edits) => pending.edits.ops.truncate(edits.from),
+                None => {}
+            }
+            files.push(pending);
+        }
+        let (broken, units): (Vec<Unit>, Vec<Unit>) = self.units().into_iter().partition(|unit| {
+            let mut parts = unit.files().into_iter();
+            parts.any(|file| unsaved.contains(&(unit.id(), file)))
+        });
+        let mut unmade: Vec<ItemId> = Vec::new();
+        for unit in &broken {
+            unsaved.extend(unit.files().into_iter().map(|file| (unit.id(), file)));
+            if let Unit::Template(id) = unit {
+                unmade.push(*id);
+            }
+        }
+        files.retain(|pending| !unsaved.contains(&(pending.id, pending.file)));
         for pending in &files {
             self.may_send(pending);
         }
+        let first_of_broken = broken
+            .iter()
+            .filter_map(|unit| self.first_edits.get(&unit.id()).copied())
+            .min();
+        let waiting = self
+            .unsaved_files
+            .keys()
+            .chain(&unsaved)
+            .map(|(id, _)| *id)
+            .collect();
         Staged {
             base: Arc::clone(&self.base),
             snapshot: Arc::clone(&self.derived),
             cut: self.changes.len(),
             files,
+            units,
             at: self.edits,
             held,
             withheld: HashSet::new(),
+            waiting,
             first_edits: self.first_edits.clone(),
-            withheld_from: None,
+            withheld_from: first_of_broken,
         }
+        .withholding(&unmade)
+    }
+
+    /// the files with unsent edits that the account can take only together
+    fn units(&self) -> Vec<Unit> {
+        let mut edited: BTreeMap<ItemId, Vec<EditableFile>> = BTreeMap::new();
+        for (id, file) in self.documents.keys() {
+            edited.entry(*id).or_default().push(*file);
+        }
+        edited
+            .into_iter()
+            .filter_map(|(id, files)| {
+                let item = self.base.get(id).or_else(|| self.derived.get(id))?;
+                Unit::of(id, &files, item)
+            })
+            .collect()
     }
 
     /// note that the account may be sent the edits of `staged`
@@ -1433,7 +1507,8 @@ impl Ledger {
             .min()
     }
 
-    /// record that a staged push reached the account, making `landed` the new base
+    /// record that a staged push reached the account, making `landed` the new base, and return
+    /// the [position](Ledger::edits) through which every local edit is settled
     pub(crate) fn committed(
         &mut self,
         staged: &Staged,
@@ -1442,7 +1517,7 @@ impl Ledger {
         now_millis: u64,
         backup: Option<RootBackup>,
         files: &[FileOutcome],
-    ) {
+    ) -> u64 {
         self.base = landed;
         let base = Arc::clone(&self.base);
         self.restoring.retain(|id, _| base.get(*id).is_none());
@@ -1458,10 +1533,20 @@ impl Ledger {
                 landed_edits.extend(self.drop_files(id));
             }
         }
+        // looked at before the outcomes below take the staged edits out
+        let lists_edited: HashSet<ItemId> = files
+            .iter()
+            .filter(|outcome| outcome.file == EditableFile::Content && self.edited_since(outcome))
+            .map(|outcome| outcome.id)
+            .collect();
+        let mut put_off: HashSet<ItemId> = HashSet::new();
         for outcome in files {
             let key = (outcome.id, outcome.file);
             match &outcome.result {
-                FileResult::Landed => {
+                FileResult::Dropped if lists_edited.contains(&outcome.id) => {
+                    put_off.insert(outcome.id);
+                }
+                FileResult::Landed | FileResult::Dropped => {
                     landed_edits.extend(self.settle_landed(key, outcome));
                 }
                 FileResult::Kept(reason) => {
@@ -1476,10 +1561,18 @@ impl Ledger {
         let surplus = self.root_history.len().saturating_sub(ROOT_HISTORY_KEPT);
         self.root_history.drain(..surplus);
         self.forget_sent();
-        // what is still queued of an item neither withheld nor held back was made after staging
-        let held_back: HashSet<ItemId> = self.unsaved_files.keys().map(|(id, _)| *id).collect();
+        let first_put_off = put_off
+            .iter()
+            .filter_map(|id| self.first_edits.get(id))
+            .min();
+        let settled = first_put_off.map_or_else(
+            || staged.settles(),
+            |first| staged.settles().min(first.saturating_sub(1)),
+        );
+        // what is still queued of an item with nothing left out was made after staging
         for (id, first) in &mut self.first_edits {
-            if !staged.withheld.contains(id) && !held_back.contains(id) {
+            let left_out = staged.withheld.contains(id) || staged.waiting.contains(id);
+            if !left_out && !put_off.contains(id) {
                 *first = (*first).max(staged.at.saturating_add(1));
             }
         }
@@ -1488,6 +1581,14 @@ impl Ledger {
         for edits in &landed_edits {
             self.let_go(edits);
         }
+        settled
+    }
+
+    /// whether a file was edited after the edits `outcome` is of
+    fn edited_since(&self, outcome: &FileOutcome) -> bool {
+        self.documents
+            .get(&(outcome.id, outcome.file))
+            .is_some_and(|edits| edits.list != outcome.list || edits.ops.len() != outcome.cut)
     }
 
     /// drop the edits of a file that `outcome` landed, so the ones made since continue from

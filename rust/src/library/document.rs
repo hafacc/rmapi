@@ -46,6 +46,14 @@ impl EditableFile {
             Self::Template => FileName::Role(FileRole::Template),
         }
     }
+
+    /// the page whose ink the file is, if it is one
+    pub(crate) const fn page(self) -> Option<PageId> {
+        match self {
+            Self::Page(page) => Some(page),
+            Self::Content | Self::Template => None,
+        }
+    }
 }
 
 /// the error of an edit of document `id` that did not apply to the `.content` stored under

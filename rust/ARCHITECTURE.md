@@ -267,6 +267,7 @@ so `sign_out` leaves nothing of the account.
 | `src/library/open.rs`, `src/library/open/copies.rs` | `OpenPage`, and opening and closing its copy of a page |
 | `src/library/open/single_edits.rs` | page edits that open, edit and close in one call, for the tests |
 | `src/library/bodies.rs` | pdfs and epubs created offline, and reading a document's body with its kind |
+| `src/library/units.rs` | `Unit`, the files of an item that a sync sends together or not at all |
 | `src/library/until_sent.rs` | `sync_until_sent` |
 | `src/library/report.rs` | `SyncReport` |
 | `src/library/status.rs` | progress of a running sync, and what the library says of its syncs |
@@ -553,6 +554,19 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
    `src/files/merge.rs`).
    A file that does not merge is kept and reported (`ConflictReason`,
    `src/library/document.rs`).
+
+   Some files of an item cannot stand without each other, and go as one unit (`Unit`,
+   `src/library/units.rs`): a template made here and its `.template`, and a document's
+   `.content` and the pages with ink that the account's `.content` does not list.
+   Apart from units, `Settled::left_out` finds every page with ink that the `.content` the
+   account is to hold does not list, and none of those is sent.
+   `Ledger::stage` leaves out the files that go together if an edit to one is not saved, and
+   the save that begins the next pass releases them.
+   A unit with a file that is kept as a conflict is given up whole:
+   `Settled::keep_lists_of_lost_pages` keeps the `.content` that lists the page, `hold_back`
+   the pages no list then has, and `Ledger::abandon_templates` drops the create of the
+   template.
+   Every other edit of the item still goes.
 5. `src/library/ledger/changes.rs` moves the library's version.
    A caller follows it with `Library::wait_for_change` and `Handles::changes_since`
    (`src/library/reading.rs`).
