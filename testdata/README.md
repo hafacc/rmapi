@@ -13,7 +13,7 @@ listed below with what it covers; a file without an entry here is a mistake.
 
 The `.rm` fixtures are assembled field by field in `rust/src/files/page/tests/`, which
 checks each file against its builder. The tests need the `page` feature, which is on by
-default, and `RMAPI_WRITE_FIXTURES=1 cargo test` rewrites the files.
+default, and `RMAPI_WRITE_FIXTURES=1 cargo test` rewrites the files that changed.
 
 | file | covers |
 |---|---|
@@ -49,6 +49,29 @@ default, and `RMAPI_WRITE_FIXTURES=1 cargo test` rewrites the files.
 | `views/library-*.hex`, `views/library-*.txt` | a library buffer of `rmapi::views` (kind 3) of every shape an item and a file take, whole and as changes, as hex 32 bytes a line, and what it holds as the Rust decoder reads it, names and tags as JSON strings. Each platform's library decoder is checked against it; `RMAPI_WRITE_FIXTURES=1 cargo test -p rmapi-rs --features bindings views` rewrites them |
 | `rm/version-5.rm` | a version 5 page: one layer, one stroke of two points, 99 in the word version 5 added |
 | `rm/version-3.rm` | a version 3 page: one layer, one stroke of one point |
+
+## What the bindings read, and `next/`
+
+Each binding pins a published rmapi-rs, and its tests read `rm/` and `views/`, which hold what
+that version gives. The crate here is ahead of it, so a fixture it adds or changes goes under
+`next/`, at the same path (`next/views/every-block.txt`), and the Rust tests read a file there
+before the one of the same name outside it. `RMAPI_WRITE_FIXTURES=1` writes only there, and
+removes a file there that no longer differs. A change to the crate alone never touches `rm/` or
+`views/`, so it cannot fail a binding's tests.
+
+Whoever releases rmapi-rs moves `next/` over by hand, once the version is on crates.io and before
+another change to the crate adds to `next/`, in the commit that moves every binding to that
+version:
+
+```sh
+cp -R testdata/next/ testdata/ && rm -r testdata/next
+```
+
+Dependabot's own bump of rmapi-rs moves one binding and not the fixtures, so that binding's tests
+fail on whatever `next/` holds. That is expected: close its pull request, and make the commit above
+instead.
+
+`next/` is absent when nothing differs, and the names above leave it out.
 
 ## Fuzz seeds
 

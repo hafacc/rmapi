@@ -1,7 +1,7 @@
 //! the order typed text is written in once edited, against sorting every character
 
 use super::edit::{OTHER, OURS, tablet_blocks};
-use super::{author_ids, id, install, page, root_text, tablet_uuid, testdata};
+use super::{author_ids, fixture, id, install, page, root_text, tablet_uuid};
 use crate::files::page::blocks::{AuthorId, BlockBody, BlocksPage, CrdtId};
 use crate::files::page::merge::MergeError;
 use crate::files::page::scene::{RunShape, reading_parts};
@@ -111,7 +111,7 @@ fn start_pages() -> Vec<Vec<u8>> {
         "merge-text-ours",
         "typed-width",
     ] {
-        pages.push(std::fs::read(testdata().join(format!("rm/{name}.rm"))).unwrap());
+        pages.push(std::fs::read(fixture(&format!("rm/{name}.rm"))).unwrap());
     }
     pages
 }

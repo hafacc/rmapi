@@ -72,7 +72,7 @@ fn two_layer_page() -> Vec<u8> {
 /// the committed version 3 and 5 pages, and a page of two layers
 fn legacy_pages() -> Vec<Vec<u8>> {
     let fixtures = ["rm/version-3.rm", "rm/version-5.rm"]
-        .map(|name| std::fs::read(super::testdata().join(name)).unwrap());
+        .map(|name| std::fs::read(super::fixture(name)).unwrap());
     fixtures.into_iter().chain([two_layer_page()]).collect()
 }
 

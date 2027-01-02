@@ -2,7 +2,7 @@
 
 use super::at_units;
 use super::{
-    author_ids, body, group_item, id, migration_info, page, page_info, read, scene_info,
+    author_ids, body, fixture, group_item, id, migration_info, page, page_info, read, scene_info,
     scene_tree, tablet_uuid, testdata, tree_node, typist,
 };
 use crate::entities::InstallId;
@@ -255,7 +255,7 @@ fn a_bold_and_an_italic_word_are_written_as_a_tablet_writes_them() {
     assert_eq!(shown.to_string(), " bold and italic.");
     assert!(shown.formats().map(at_units).eq(BOLD_AND_ITALIC));
 
-    let committed = std::fs::read(testdata().join("rm/tablet-formats.rm")).unwrap();
+    let committed = std::fs::read(fixture("rm/tablet-formats.rm")).unwrap();
     assert_eq!(written_as_the_tablet_did(), elements(&committed, 0));
 
     let reread = Page::read(&page.to_bytes()).unwrap();

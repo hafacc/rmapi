@@ -7,6 +7,7 @@ use crate::files::page::{
 };
 use crate::files::{FileName, FileRole, Metadata};
 use crate::library::{LibraryVersion, Top};
+use crate::test_support::{fixture, write_fixture};
 use crate::views::items::Listed;
 use crate::views::library::{Place, Shown as ShownItem, ShownFile};
 use crate::views::page::{StepView, TextView};
@@ -1479,7 +1480,6 @@ fn golden_library() -> Vec<Made> {
 #[test]
 fn library_buffers_read_as_their_fixtures_say() {
     let write = std::env::var_os("RMAPI_WRITE_FIXTURES").is_some();
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/views"));
     let made = golden_library();
     let buffers = [
         (
@@ -1508,18 +1508,16 @@ fn library_buffers_read_as_their_fixtures_say() {
         });
         let text = library_text(&library::decode(&bytes).unwrap());
         for (file, expected) in [
-            (format!("{name}.hex"), &hex),
-            (format!("{name}.txt"), &text),
+            (format!("views/{name}.hex"), &hex),
+            (format!("views/{name}.txt"), &text),
         ] {
-            let path = dir.join(file);
             if write {
-                std::fs::write(&path, expected).unwrap();
+                write_fixture(&file, expected.as_bytes());
             }
             assert_eq!(
-                &std::fs::read_to_string(&path).unwrap_or_default(),
+                &std::fs::read_to_string(fixture(&file)).unwrap_or_default(),
                 expected,
-                "{}",
-                path.display()
+                "{file}"
             );
         }
     }
