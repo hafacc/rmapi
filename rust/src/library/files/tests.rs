@@ -1,6 +1,7 @@
 use crate::entities::{FileHash, PageId, Parent};
-use crate::fake::{FakeCloud, id};
+use crate::fake::{FakeCloud, TestEnv, Unreachable, id};
 use crate::library::LibraryOptions;
+use crate::library::tests::saved_by;
 use crate::library::tests::{compacted_now, reopen, save_now, saved_now, this_install};
 use crate::platform::SavedState;
 
@@ -8,7 +9,7 @@ use crate::files::Content;
 use crate::files::edit::PageSlot;
 use crate::library::Handles as _;
 use crate::library::tests::{assert_sound, library, synced};
-use crate::library::{EditableFile, SyncOutcome};
+use crate::library::{EditableFile, Library, SyncOutcome};
 use crate::platform::MemoryStore;
 use crate::test_support::{insert_notebook, notebook};
 use serde_json::json;
@@ -120,6 +121,150 @@ async fn a_field_both_sides_changed_keeps_the_later_and_is_reported() {
     assert!((landed.as_document().unwrap().text_scale() - 2.0).abs() < f64::EPSILON);
     assert_eq!(shown(&landed).len(), 3, "both new pages");
     assert_eq!(landed.as_document().unwrap().page_count(), 3);
+}
+
+#[tokio::test]
+async fn a_field_that_lost_to_the_tablet_is_reported_after_a_later_edit() {
+    let cloud = FakeCloud::default();
+    let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
+    let library = library(&cloud);
+    synced(&library).await;
+    library
+        .set_content_field(doc, &crate::files::ContentField::TextScale(2.0))
+        .await
+        .unwrap();
+    library.add_tag(doc, "first").await.unwrap();
+    let mut theirs = notebook(&["p0"]);
+    theirs["textScale"] = json!(3);
+    let bytes = serde_json::to_vec(&theirs).unwrap();
+    let later = crate::now_millis() + 5_000;
+    cloud.put_file(doc.text().as_str(), &format!("{doc}.content"), bytes, later);
+
+    // a sync that reads the tablet's change and fails to write, then an edit on top of it
+    cloud.refuse_races_with(400, "no");
+    cloud.steal_races(1);
+    let failed = library.sync(&crate::library::SyncOptions::default()).await;
+    assert!(failed.is_err(), "{failed:?}");
+    library.add_tag(doc, "later").await.unwrap();
+
+    let outcome = synced(&library).await;
+    let landed = account_content(&cloud, &doc);
+    assert!((landed.as_document().unwrap().text_scale() - 3.0).abs() < f64::EPSILON);
+    assert_eq!(overwritten(&outcome), ["textScale"]);
+}
+
+/// a sync dropped after `polls` polls, or whether it ended before
+async fn dropped_after(library: &Library<TestEnv>, polls: usize) -> bool {
+    let options = crate::library::SyncOptions::default();
+    let mut sync = Box::pin(library.sync(&options));
+    for _ in 0..polls {
+        let ended = std::future::poll_fn(|context| {
+            std::task::Poll::Ready(sync.as_mut().poll(context).is_ready())
+        })
+        .await;
+        if ended {
+            return true;
+        }
+        crate::coalesce::YieldNow::new().await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_field_that_lost_to_the_tablet_is_reported_wherever_a_sync_before_an_edit_was_dropped() {
+    for polls in 1.. {
+        let cloud = FakeCloud::default();
+        let doc = insert_notebook(&cloud, "notes", &[("p0", None)]);
+        let library = library(&cloud);
+        synced(&library).await;
+        let size = crate::files::ContentField::TextScale(2.0);
+        library.set_content_field(doc, &size).await.unwrap();
+        let mut theirs = notebook(&["p0"]);
+        theirs["textScale"] = json!(3);
+        let bytes = serde_json::to_vec(&theirs).unwrap();
+        let later = crate::now_millis() + 5_000;
+        cloud.put_file(doc.text().as_str(), &format!("{doc}.content"), bytes, later);
+
+        if dropped_after(&library, polls).await {
+            assert!(polls > 3, "the sync was never dropped on its way");
+            break;
+        }
+        library.add_tag(doc, "later").await.unwrap();
+        let outcome = synced(&library).await;
+        assert_eq!(overwritten(&outcome), ["textScale"], "after {polls} polls");
+    }
+}
+
+/// the fields the report of `outcome` lists as overwritten
+fn overwritten(outcome: &SyncOutcome) -> Vec<&str> {
+    let reported = outcome.report().overwritten.iter();
+    reported.flat_map(|item| item.fields().iter()).collect()
+}
+
+/// a library over `blobs` that set a field the tablet set earlier, and has not synced since
+async fn with_a_clash<'blobs>(
+    cloud: &FakeCloud,
+    blobs: &'blobs MemoryStore<Unreachable>,
+) -> Library<TestEnv<&'blobs MemoryStore<Unreachable>>> {
+    let doc = insert_notebook(cloud, "notes", &[("p0", None)]);
+    let library = reopen(
+        cloud,
+        blobs,
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        this_install(),
+    );
+    synced(&library).await;
+    library.client().platform().advance(5_000);
+    library
+        .set_content_field(doc, &crate::files::ContentField::TextScale(2.0))
+        .await
+        .unwrap();
+    let mut theirs = notebook(&["p0"]);
+    theirs["textScale"] = json!(3);
+    let bytes = serde_json::to_vec(&theirs).unwrap();
+    cloud.put_file(doc.text().as_str(), &format!("{doc}.content"), bytes, 2_000);
+    library
+}
+
+#[tokio::test]
+async fn a_field_overwritten_by_a_write_whose_answer_is_lost_is_reported() {
+    for restarted in [false, true] {
+        let (cloud, blobs) = (FakeCloud::default(), &MemoryStore::new());
+        let mut library = with_a_clash(&cloud, blobs).await;
+        cloud.lose_root_write_answers(1);
+        let failed = library.sync(&crate::library::SyncOptions::default()).await;
+        assert!(failed.is_err(), "{failed:?}");
+        if restarted {
+            library = reopen(
+                &cloud,
+                blobs,
+                &saved_by(&library),
+                &LibraryOptions::default(),
+                this_install(),
+            );
+        }
+        let outcome = synced(&library).await;
+        assert_eq!(overwritten(&outcome), ["textScale"], "{restarted}");
+        let again = synced(&library).await;
+        assert_eq!(overwritten(&again), [""; 0], "once");
+    }
+}
+
+#[tokio::test]
+async fn a_report_that_was_returned_and_not_saved_as_returned_comes_again() {
+    let (cloud, blobs) = (FakeCloud::default(), &MemoryStore::new());
+    let library = with_a_clash(&cloud, blobs).await;
+    let restart = |saved: &SavedState| {
+        let options = LibraryOptions::default();
+        reopen(&cloud, blobs, saved, &options, this_install())
+    };
+    assert_eq!(overwritten(&synced(&library).await), ["textScale"]);
+
+    let killed = restart(&saved_by(&library));
+    assert_eq!(overwritten(&synced(&killed).await), ["textScale"]);
+    let quit = restart(&saved_now(&killed));
+    assert_eq!(overwritten(&synced(&quit).await), [""; 0]);
 }
 
 #[tokio::test]

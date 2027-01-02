@@ -12,8 +12,7 @@ use crate::library::LibraryOptions;
 use crate::library::tests::{compacted_now, reopen, save_now, saved_now, this_install};
 use crate::library::tests::{library, synced};
 use crate::library::{
-    ConflictError, ContentError, CopyError, Document, DocumentPage, EditableFile, OpenPageError,
-    PageError,
+    ConflictError, ContentError, Document, DocumentPage, EditableFile, OpenPageError, PageError,
 };
 use crate::platform::MemoryStore;
 use crate::platform::SavedState;
@@ -586,10 +585,7 @@ async fn a_kept_conflict_gives_its_bytes_and_is_discarded_once() {
 
     let again = kept.clone();
     assert!(kept.discard());
-    assert_matches!(
-        again.bytes().await,
-        Err(ConflictError::Copy(CopyError::Unavailable(_)))
-    );
+    assert_matches!(again.bytes().await, Err(ConflictError::Discarded));
     assert!(!again.discard());
     assert_eq!(library.conflicts().len(), 0);
 }

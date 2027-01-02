@@ -1,8 +1,7 @@
 //! syncing until the edits made before a call are in the account
 
 use super::{
-    Active, Carried, Library, SyncError, SyncOutcome, SyncProgress, SyncReport, SyncResult,
-    UntilSentError,
+    Active, Library, SyncError, SyncOutcome, SyncProgress, SyncReport, SyncResult, UntilSentError,
 };
 use crate::error::Error;
 use crate::platform::Platform;
@@ -106,18 +105,14 @@ impl<P: Platform> Library<P> {
         let mut passes: u32 = 0;
         let mut sent: usize = 0;
         let mut lost_races: u32 = 0;
-        // kept for the next report if this call ends in an error
-        let mut found = Carried {
-            state: &self.state,
-            report: SyncReport::default(),
-        };
+        let mut found = SyncReport::default();
         let mut troubled: u32 = 0;
         let mut outrun: u32 = 0;
         // what the last pass failed with, if it did
         let mut last = None;
         loop {
             if self.settled.load(Ordering::Acquire) >= target {
-                return Ok(through(passes, sent, lost_races, found.reported()));
+                return Ok(self.reported(through(passes, sent, lost_races, found)));
             }
             if limits.reached().await {
                 return Err(UntilSentError::TimedOut(last));
@@ -142,15 +137,13 @@ impl<P: Platform> Library<P> {
                         SyncOutcome::Contended { retries, report } => (retries, report, true),
                     };
                     lost_races = lost_races.saturating_add(retries);
-                    found.report.absorb(report);
+                    found.absorb(report);
                     if contended {
                         outrun = outrun.saturating_add(1);
                         self.wait(outrun, &mut limits).await;
                     } else {
                         outrun = 0;
-                        let withheld = lock(&self.state)
-                            .ledger
-                            .edited_by(target, found.report.skipped());
+                        let withheld = lock(&self.state).ledger.edited_by(target, found.skipped());
                         if self.settled.load(Ordering::Acquire) < target && !withheld.is_empty() {
                             return Err(UntilSentError::Withheld(withheld));
                         }

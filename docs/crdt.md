@@ -506,7 +506,8 @@ being restored (below), and the surviving edits applied.
   a new item index naming the account's last copies of the rest, and a line for it in the
   root index. It goes back where it was last: its folder, or the trash. Only the edited item
   comes back; if its folder is gone too, it is stray, as below. The sync report
-  lists every restored item in `recovered`. Trashing is a move and is not a delete: edits
+  lists every restored item in `recovered`; if the answer to the write was lost, the first
+  sync to find the item back reports it. Trashing is a move and is not a delete: edits
   to a trashed item apply and it stays in the trash.
   - *Why*: deleting is the one thing a person cannot see happen to what they are working on.
     An edit made here is newer news that the item is wanted, as with a restore beating a
@@ -522,6 +523,12 @@ being restored (below), and the surviving edits applied.
     number of answers than it was asked whether it holds them fails the sync instead, so
     nothing is given up and the next sync asks again; the same holds for the body of a
     document made here.
+  - *The item put back is as the install that puts it back last knew it.* A write another
+    device made to it after that, and before the delete, is not in what is put back.
+  - *Which install put an item back can be unclear.* A write that lands but is answered as
+    refused is not reported in `recovered`. Another install's restore of an item that was
+    being put back here is reported as this one's while a write that put it back is
+    unanswered and may have landed, and after a restart.
   - A delete queued here too leaves it deleted, and an edit to an item this device never saw
     in the account is lost as `LostReason::Purged`.
 - **A parent is a register only a move changes.** Nothing is written to fix one. An item
@@ -799,6 +806,14 @@ What a fetch and the queue do:
 
 - After a fetch the base is the account. A queued edit that loses the three-way table is
   dropped and reported in `SyncReport::lost_edits`, with the account's write that won.
+- What a report lists that no later sync would find again, the lost edits, the conflicts,
+  the overwritten fields and the items put back, is held by the ledger (`Unreported`),
+  recorded with the change that caused it and saved with it. It is handed over by the sync
+  that returns it, whichever pass or edit found it, and stays for the next one when a sync
+  fails, is dropped or never returns for a crash. The fields a merge overwrites are saved
+  before the merge is sent, since once the account holds it no merge finds them again. That a
+  report was returned is recorded by the next save, so a crash between the two reports the
+  same things a second time, and never not at all.
 - The clock is saved with the library, and takes in the times read from the account.
 - An edit goes to the unsaved log as it is made.
 - The items of a parent cycle, and the items whose folder is missing or is not a folder,
@@ -883,7 +898,8 @@ How:
   the copy is the anchor (§8.3). A sync that sent everything a
   file's operations made drops them; a page's operations made while the write was in flight
   stay on the old anchor and merge again next time, by their ids. A `.content`'s or
-  `.template`'s three-way base is the account's copy its anchor last took in, or, for
+  `.template`'s three-way base is the account's copy its anchor last took in, so the fields
+  that merge found both sides changed go to the next report with the new anchor, or, for
   operations made during a write that landed, the local copy that write sent, which becomes
   their anchor.
 - **Whether a write landed is not always known**: its answer can be lost, or a crash come
@@ -923,7 +939,11 @@ How:
 - **A file that doesn't merge is kept, not sent** (§5.4's rule for bodies): its operations
   and anchor move to a conflict copy, held in the blob store and saved with the library, and
   the account's copy shows from then on. It's reported in the sync report's `conflicts` with
-  the reason, and stays until the caller lets it go. The reason says which side could not be
+  the reason, and stays until the caller lets it go. Each conflict stands for one set of
+  edits, named by a hash of them (`FileEdits::name`), so a page's own and a writer's copy's,
+  which can start from one anchor, are read and let go one at a time, and letting one go
+  cannot take ink its bytes did not show. One let go before a sync reports it is left out
+  of the report. The reason says which side could not be
   read: `Unreadable` for the local copy, `AccountUnreadable` for the account's, whether a
   sync or the close of a writer's copy (§8.3) finds it. An edit to a document the account
   deleted restores it instead (§5.3), and is kept only when it cannot be restored.

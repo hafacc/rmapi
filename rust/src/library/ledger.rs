@@ -11,7 +11,7 @@ use super::change::{ItemEdit, apply};
 use super::document::content_bytes;
 use super::document::{ConflictReason, EditableFile, FileEdits, FileKey, Kept, Logged, Pending};
 use super::journal::{Entry, FORMAT_VERSION, Journal, Owner, Record, State as Snapshot, Synced};
-use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
+use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields, Unreported};
 use super::saved;
 use super::tree::{HashedContent, Item, ItemChange, Tree, same};
 use super::units::Unit;
@@ -36,23 +36,17 @@ pub struct RootBackup {
 }
 
 /// the writes of the root whose answers have not come, until the account shows what they did
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Unheard {
     /// the latest generation one was to replace, or `None` if it may be any, as for one made
     /// before the library was loaded
     replaced: Option<Generation>,
+    /// the items being put back that one may have put back
+    put_back: BTreeSet<ItemId>,
 }
 
 /// the number of replaced roots a library keeps
 pub(crate) const ROOT_HISTORY_KEPT: usize = 32;
-
-/// what a fetch did to the queue
-#[derive(Debug, Default)]
-pub(crate) struct Tidied {
-    pub(crate) lost: Vec<LostEdit>,
-    /// the document files whose edits went into a conflict copy because their document is gone
-    pub(crate) conflicts: Vec<FileConflict>,
-}
 
 /// what taking in a fetched account does to what is queued
 #[derive(Debug)]
@@ -68,8 +62,6 @@ struct Judged {
 pub(crate) struct FileOutcome {
     pub(crate) id: ItemId,
     pub(crate) file: EditableFile,
-    /// the anchor the staged edits applied to
-    pub(crate) anchor: FileHash,
     /// the [list](FileEdits::list) they were staged from
     pub(crate) list: u64,
     /// the number of its edits that were staged
@@ -211,8 +203,8 @@ pub(crate) struct Ledger {
     pub(crate) created: BTreeMap<ItemId, NewDocument>,
     /// the items another device deleted that have local edits, until a write puts them back
     pub(crate) restoring: BTreeMap<ItemId, Arc<Item>>,
-    /// the fields puts found overwritten, for the next sync's report
-    overwritten: Vec<OverwrittenFields>,
+    /// what was lost, kept back or put back and no report that was returned has listed
+    pub(crate) unreported: Unreported,
     /// the documents another device deleted while a writer held them; not saved
     held_open: BTreeMap<ItemId, Arc<Item>>,
     /// the writes whose answers have not come; not saved
@@ -340,7 +332,7 @@ impl Ledger {
             unsaved_files: HashMap::new(),
             created: BTreeMap::new(),
             restoring: BTreeMap::new(),
-            overwritten: Vec::new(),
+            unreported: Unreported::default(),
             held_open: BTreeMap::new(),
             unheard: None,
             unrestorable: BTreeSet::new(),
@@ -387,7 +379,7 @@ impl Ledger {
             unsaved_files: HashMap::new(),
             created: snapshot.created,
             restoring: snapshot.restoring,
-            overwritten: snapshot.overwritten,
+            unreported: snapshot.unreported,
             held_open: BTreeMap::new(),
             unheard: None,
             unrestorable: BTreeSet::new(),
@@ -396,6 +388,9 @@ impl Ledger {
             first_edits: BTreeMap::new(),
             edited: imbl::OrdMap::new(),
         };
+        for fields in snapshot.overwritten {
+            ledger.unreported.overwrote(fields);
+        }
         ledger.journal.authors = snapshot.authors;
         ledger.set_documents(snapshot.documents);
         ledger.reproject();
@@ -437,7 +432,8 @@ impl Ledger {
             rewritten: self.rewritten.clone(),
             created: self.created.clone(),
             restoring: self.restoring.clone(),
-            overwritten: self.overwritten.clone(),
+            unreported: self.unreported.clone(),
+            overwritten: Vec::new(),
         }
     }
 
@@ -489,6 +485,7 @@ impl Ledger {
                 rewritten,
                 created,
                 restoring,
+                unreported,
                 overwritten,
             } => {
                 let base = Arc::make_mut(&mut self.base);
@@ -509,7 +506,10 @@ impl Ledger {
                 self.rewritten = rewritten;
                 self.created = created;
                 self.restoring = restoring;
-                self.overwritten = overwritten;
+                self.unreported = unreported;
+                for fields in overwritten {
+                    self.unreported.overwrote(fields);
+                }
                 self.journal.saved_base = Arc::clone(&self.base);
                 self.reproject();
             }
@@ -517,9 +517,12 @@ impl Ledger {
                 self.set_anchor(pending);
             }
             Entry::FileEdit { id, file, edit } => self.push_file_edit(id, file, edit),
-            Entry::Discarded { id, file, anchor } => {
-                self.drop_kept(&id, file, anchor);
-            }
+            Entry::Discarded {
+                id,
+                file,
+                anchor,
+                at,
+            } => self.replay_discard(id, file, anchor, at),
             Entry::CopyOpened(pending) => self.set_copy(pending),
             Entry::CopyEdit { id, file, edit } => self.push_copy_edit(id, file, edit),
             Entry::CopyClosed { id, file, counter } => {
@@ -531,7 +534,7 @@ impl Ledger {
                 self.restoring.insert(id, item);
                 self.reproject();
             }
-            Entry::Overwritten(fields) => self.push_overwritten(fields),
+            Entry::Overwritten(fields) => self.unreported.overwrote(fields),
         }
         self.journal.seq = record.seq;
         self.journal.saved = record.seq;
@@ -551,7 +554,7 @@ impl Ledger {
             rewritten: self.rewritten.clone(),
             created: self.created.clone(),
             restoring: self.restoring.clone(),
-            overwritten: self.overwritten.clone(),
+            unreported: self.unreported.clone(),
         };
         let idle = upserted.is_empty()
             && removed.is_empty()
@@ -570,7 +573,7 @@ impl Ledger {
             rewritten,
             created,
             restoring,
-            overwritten,
+            unreported,
         } = synced.clone();
         self.journal.record(Entry::Synced {
             root_hash,
@@ -586,32 +589,26 @@ impl Ledger {
             rewritten,
             created,
             restoring,
-            overwritten,
+            unreported,
+            overwritten: Vec::new(),
         });
         self.journal.last_sync = Some(synced);
         self.journal.edited = false;
     }
 
-    /// keep `fields`, which a put found overwritten, for the next sync's report
+    /// keep `fields`, which an edit or a merge found both sides changed, for the next report
     pub(crate) fn overwrote(&mut self, fields: OverwrittenFields) {
         self.journal.record(Entry::Overwritten(fields.clone()));
-        self.push_overwritten(fields);
+        self.unreported.overwrote(fields);
     }
 
-    // once each, since a sync that fails with no entry of its own records them again
-    fn push_overwritten(&mut self, fields: OverwrittenFields) {
-        if !self.overwritten.contains(&fields) {
-            self.overwritten.push(fields);
-        }
-    }
-
-    /// take the fields puts found overwritten, for a sync's report, which its entry records
-    /// as taken
-    pub(crate) fn take_overwritten(&mut self) -> Vec<OverwrittenFields> {
-        if !self.overwritten.is_empty() {
+    /// take what there is to report, for a call that returns it, which the next save records
+    // recorded no sooner, so a crash before the caller has it reports it again
+    pub(crate) fn report(&mut self) -> Unreported {
+        if !self.unreported.is_empty() {
             self.journal.sync_due = true;
         }
-        std::mem::take(&mut self.overwritten)
+        std::mem::take(&mut self.unreported)
     }
 
     /// write the entry of a sync that ended without sending
@@ -639,7 +636,7 @@ impl Ledger {
     }
 
     /// give up the documents made here whose bodies the store does not hold
-    pub(crate) fn abandon(&mut self, bodies: &[FileHash]) -> Tidied {
+    pub(crate) fn abandon(&mut self, bodies: &[FileHash]) {
         let gone: HashSet<ItemId> = self
             .created
             .iter()
@@ -647,45 +644,40 @@ impl Ledger {
             .map(|(id, _)| *id)
             .collect();
         self.created.retain(|id, _| !gone.contains(id));
-        self.give_up(&gone, &Lost::NoBody, &ConflictReason::Purged)
+        self.give_up(&gone, &Lost::NoBody, &ConflictReason::Purged);
     }
 
     /// give up the templates made here whose definitions are kept as conflicts, each for its
     /// reason
-    pub(crate) fn abandon_templates(&mut self, templates: Vec<(ItemId, ConflictReason)>) -> Tidied {
-        let mut tidied = Tidied::default();
+    pub(crate) fn abandon_templates(&mut self, templates: Vec<(ItemId, ConflictReason)>) {
         for (id, reason) in templates {
-            let given_up = self.give_up(&HashSet::from([id]), &Lost::NoBody, &reason);
-            tidied.lost.extend(given_up.lost);
-            tidied.conflicts.extend(given_up.conflicts);
+            self.give_up(&HashSet::from([id]), &Lost::NoBody, &reason);
         }
-        tidied
     }
 
     /// drop the queued edits of `ids` as `lost`, and keep their document files with their
     /// edits not sent as conflicts for `reason`
-    fn give_up(&mut self, ids: &HashSet<ItemId>, lost: &Lost, reason: &ConflictReason) -> Tidied {
-        let mut tidied = Tidied::default();
+    fn give_up(&mut self, ids: &HashSet<ItemId>, lost: &Lost, reason: &ConflictReason) {
         let (dropped, queued) = std::mem::take(&mut self.changes)
             .into_iter()
             .partition(|change| ids.contains(&change.id()));
         self.changes = queued;
-        tidied.lost = dropped
-            .into_iter()
-            .map(|edit| LostEdit {
-                edit,
-                lost: lost.clone(),
-            })
-            .collect();
-        self.keep_files(ids, reason, &mut tidied);
+        for edit in dropped {
+            self.lose(edit, lost.clone());
+        }
+        self.keep_files(ids, reason);
         self.reproject();
         self.journal.sync_due = true;
-        tidied
+    }
+
+    /// report `edit`, which has left the queue, as `lost`
+    fn lose(&mut self, edit: ItemEdit, lost: Lost) {
+        self.unreported.lost_edits.push(LostEdit { edit, lost });
     }
 
     /// keep the files of the documents `ids` with their edits not sent as conflicts for
     /// `reason`
-    fn keep_files(&mut self, ids: &HashSet<ItemId>, reason: &ConflictReason, tidied: &mut Tidied) {
+    fn keep_files(&mut self, ids: &HashSet<ItemId>, reason: &ConflictReason) {
         let orphaned: Vec<(ItemId, EditableFile)> = self
             .documents
             .keys()
@@ -693,7 +685,7 @@ impl Ledger {
             .copied()
             .collect();
         for (id, file) in orphaned {
-            tidied.conflicts.extend(self.keep(&id, file, reason));
+            self.keep(id, file, reason.clone());
         }
     }
 
@@ -872,79 +864,105 @@ impl Ledger {
     }
 
     /// move a writer's copy into a conflict copy
-    pub(crate) fn keep_copy(&mut self, id: ItemId, file: EditableFile, reason: &ConflictReason) {
+    pub(crate) fn keep_copy(&mut self, id: ItemId, file: EditableFile, reason: ConflictReason) {
         self.journal.record(Entry::CopyKept {
             id,
             file,
             reason: reason.clone(),
         });
-        self.set_kept_copy(id, file, reason.clone());
+        self.set_kept_copy(id, file, reason);
     }
 
     fn set_kept_copy(&mut self, id: ItemId, file: EditableFile, reason: ConflictReason) {
         if let Some(edits) = self.copies.remove(&(id, file)) {
-            self.changes_log.touched([id]);
-            self.kept.push(Kept {
-                id,
-                file,
-                reason,
-                edits,
-            });
+            self.keep_edits(id, file, reason, edits);
         }
     }
 
-    /// discard a conflict copy and return whether there was one
-    pub(crate) fn discard(&mut self, id: &ItemId, file: EditableFile, anchor: FileHash) -> bool {
-        let dropped = self.drop_kept(id, file, anchor);
-        let found = !dropped.is_empty();
-        if found {
-            self.journal.record(Entry::Discarded {
-                id: *id,
-                file,
-                anchor,
-            });
-            for kept in &dropped {
-                self.let_go(&kept.edits);
+    /// keep `edits` of a file as a conflict and report it
+    fn keep_edits(
+        &mut self,
+        id: ItemId,
+        file: EditableFile,
+        reason: ConflictReason,
+        edits: FileEdits,
+    ) {
+        self.changes_log.touched([id]);
+        let kept = Kept {
+            id,
+            file,
+            reason,
+            edits,
+        };
+        self.unreported.conflicts.push(kept.conflict());
+        self.kept.push(kept);
+    }
+
+    /// the place of the conflict copy `conflict` stands for
+    pub(crate) fn kept_as(&self, conflict: &FileConflict) -> Option<usize> {
+        self.kept.iter().position(|kept| {
+            kept.id == conflict.id
+                && kept.file == conflict.file
+                && kept.edits.name() == conflict.hash
+        })
+    }
+
+    /// discard the conflict copy `conflict` stands for and return whether there was one
+    pub(crate) fn discard(&mut self, conflict: &FileConflict) -> bool {
+        let Some(at) = self.kept_as(conflict) else {
+            return false;
+        };
+        let kept = self.take_kept(at);
+        self.changes_log.touched([kept.id]);
+        self.journal.record(Entry::Discarded {
+            id: kept.id,
+            file: kept.file,
+            anchor: kept.edits.anchor,
+            at: Some(at),
+        });
+        self.let_go(&kept.edits);
+        true
+    }
+
+    /// take out the conflict copy at `at`, which no report need list any more
+    fn take_kept(&mut self, at: usize) -> Kept {
+        let kept = self.kept.remove(at);
+        let conflict = kept.conflict();
+        let unreported = &mut self.unreported.conflicts;
+        if let Some(at) = unreported.iter().position(|other| *other == conflict) {
+            unreported.remove(at);
+        }
+        kept
+    }
+
+    /// drop the conflict copy a saved entry discarded
+    fn replay_discard(
+        &mut self,
+        id: ItemId,
+        file: EditableFile,
+        anchor: FileHash,
+        at: Option<usize>,
+    ) {
+        if let Some(at) = at {
+            if at < self.kept.len() {
+                self.take_kept(at);
+            }
+        } else {
+            let discarded =
+                |kept: &Kept| kept.id == id && kept.file == file && kept.edits.anchor == anchor;
+            while let Some(at) = self.kept.iter().position(discarded) {
+                self.take_kept(at);
             }
         }
-        found
+        self.changes_log.touched([id]);
     }
 
-    /// drop the conflict copies of a file made on `anchor` and return them
-    fn drop_kept(&mut self, id: &ItemId, file: EditableFile, anchor: FileHash) -> Vec<Kept> {
-        let (dropped, kept): (Vec<Kept>, Vec<Kept>) = std::mem::take(&mut self.kept)
-            .into_iter()
-            .partition(|kept| &kept.id == id && kept.file == file && kept.edits.anchor == anchor);
-        self.kept = kept;
-        if !dropped.is_empty() {
-            self.changes_log.touched([*id]);
+    /// move a document file's edits, if it has any, into a conflict copy
+    fn keep(&mut self, id: ItemId, file: EditableFile, reason: ConflictReason) {
+        self.unsaved_files.remove(&(id, file));
+        if let Some(edits) = self.documents.remove(&(id, file)) {
+            self.keep_edits(id, file, reason, edits);
         }
-        dropped
-    }
-
-    /// move a document file's edits into a conflict copy and return its conflict, if it had edits
-    fn keep(
-        &mut self,
-        id: &ItemId,
-        file: EditableFile,
-        reason: &ConflictReason,
-    ) -> Option<FileConflict> {
-        self.unsaved_files.remove(&(*id, file));
-        let edits = self.documents.remove(&(*id, file))?;
-        self.changes_log.touched([*id]);
-        let conflict = FileConflict {
-            id: *id,
-            file,
-            reason: reason.clone(),
-            hash: edits.anchor,
-        };
-        self.kept.push(Kept {
-            id: *id,
-            file,
-            reason: reason.clone(),
-            edits,
-        });
-        Some(conflict)
     }
 
     pub(crate) fn reproject(&mut self) {
@@ -1093,31 +1111,56 @@ impl Ledger {
     }
 
     /// record that a write is to replace the root of `generation`
-    // it stays unheard when it is refused, as one the account took can be answered as refused
-    pub(crate) fn writes_over(&mut self, generation: Generation) {
-        let unheard = self.unheard.get_or_insert(Unheard {
+    ///
+    /// Returns the items this is the first write to put back, for [`unwritten`](Self::unwritten).
+    pub(crate) fn writes_over(&mut self, generation: Generation) -> Vec<ItemId> {
+        let unheard = self.unheard.get_or_insert_with(|| Unheard {
             replaced: Some(generation),
+            put_back: BTreeSet::new(),
         });
         unheard.replaced = unheard.replaced.map(|earlier| earlier.max(generation));
+        let ids = self.restoring.keys().copied();
+        ids.filter(|id| unheard.put_back.insert(*id)).collect()
+    }
+
+    /// record that the account did not take the write that was the first to put back `ids`
+    // the write stays unheard, as one the account took can be answered as refused
+    pub(crate) fn unwritten(&mut self, ids: &[ItemId]) {
+        if let Some(unheard) = &mut self.unheard {
+            unheard.put_back.retain(|id| !ids.contains(id));
+        }
     }
 
     /// record that writes made before this was loaded may have gone unanswered
-    pub(crate) const fn loaded(&mut self) {
-        self.unheard = Some(Unheard { replaced: None });
+    pub(crate) fn loaded(&mut self) {
+        self.unheard = Some(Unheard {
+            replaced: None,
+            put_back: self.restoring.keys().copied().collect(),
+        });
     }
 
     /// whether a root of `generation` may be from before a write of this library's that landed
     // the account refuses a write once its root is past the generation the write replaces
     pub(crate) fn may_predate_a_write(&self, generation: Generation) -> bool {
-        self.unheard.is_some_and(|unheard| {
+        self.unheard.as_ref().is_some_and(|unheard| {
             let replaced = unheard.replaced;
             replaced.is_none_or(|replaced| generation <= replaced)
         })
     }
 
-    /// record that the account's root is known, whatever writes went unanswered
-    pub(crate) const fn heard(&mut self) {
+    /// record that the account is known to be `account`, whatever writes went unanswered
+    pub(crate) fn heard(&mut self, account: &Tree) {
+        self.note_put_back(account);
         self.unheard = None;
+    }
+
+    /// report the items that `account` holds since a write whose answer never came
+    fn note_put_back(&mut self, account: &Tree) {
+        if let Some(unheard) = &mut self.unheard {
+            let shown = |id: &ItemId| account.get(*id).is_some();
+            let put_back = unheard.put_back.extract_if(.., shown);
+            self.unreported.recovered.extend(put_back);
+        }
     }
 
     /// a test of whether another device deleted an item, going by `account` and what is queued
@@ -1143,11 +1186,10 @@ impl Ledger {
     }
 
     /// take in a fetched account as the new base, where `open` is the documents a writer holds,
-    /// and return what that did to the queue
+    /// and return whether it was
     ///
-    /// It is not taken in, and this returns `None`, if that would drop a queued edit as already
-    /// there while the root may be from before a write of this library's. The caller then
-    /// confirms the root and calls again.
+    /// It is not if that would drop a queued edit as already there while the root may be from
+    /// before a write of this library's. The caller then confirms the root and calls again.
     // the edits are judged and dropped under one lock, so none is dropped on another judgment
     pub(crate) fn fetched_holding(
         &mut self,
@@ -1155,23 +1197,27 @@ impl Ledger {
         account: &Tree,
         now_millis: u64,
         open: &HashSet<ItemId>,
-    ) -> Option<Tidied> {
+    ) -> bool {
         let Judged {
             restoring,
             verdicts,
         } = self.judge(account);
         let settles = |verdict: &Verdict| matches!(verdict, Verdict::Settled);
         if verdicts.iter().any(settles) && self.may_predate_a_write(root.generation) {
-            return None;
+            return false;
         }
-        if !self.may_predate_a_write(root.generation) {
-            // the account can no longer take the writes
-            self.heard();
+        if self.may_predate_a_write(root.generation) {
+            self.note_put_back(account);
+        } else {
+            // the account can no longer take the writes, so this shows all they did
+            self.heard(account);
         }
         let before = Arc::clone(&self.base);
-        let mut tidied = Tidied::default();
         self.unrestorable.retain(|id| account.get(*id).is_none());
         let deleted_elsewhere = self.deleted_from(account);
+        if let Some(unheard) = &mut self.unheard {
+            unheard.put_back.retain(|id| restoring.contains_key(id));
+        }
         self.restoring = restoring;
         self.held_open = open
             .iter()
@@ -1197,7 +1243,7 @@ impl Ledger {
                         }
                     }
                 }
-                Verdict::LostEdit(lost) => tidied.lost.push(LostEdit { edit: change, lost }),
+                Verdict::LostEdit(lost) => self.lose(change, lost),
             }
         }
         self.changes = surviving;
@@ -1223,20 +1269,27 @@ impl Ledger {
             .map(|(id, _)| *id)
             .filter(|id| deleted_elsewhere(id) && !self.restoring.contains_key(id))
             .collect();
-        self.keep_files(&gone, &ConflictReason::Purged, &mut tidied);
-        self.settle(&before, &mut tidied);
+        self.keep_files(&gone, &ConflictReason::Purged);
+        self.settle(&before);
         self.forget_sent();
         self.reproject();
         // the entry is written by `flush_sync`
         self.journal.sync_due = true;
-        Some(tidied)
+        true
     }
 
-    /// [`fetched_holding`](Ledger::fetched_holding) with no writer holding anything
+    /// [`fetched_holding`](Ledger::fetched_holding) with no writer holding anything, returning
+    /// what there is to report
     #[cfg(test)]
-    pub(crate) fn fetched(&mut self, root: &RootInfo, account: &Tree, now_millis: u64) -> Tidied {
-        self.fetched_holding(root, account, now_millis, &HashSet::new())
-            .expect("the root is in doubt")
+    pub(crate) fn fetched(
+        &mut self,
+        root: &RootInfo,
+        account: &Tree,
+        now_millis: u64,
+    ) -> Unreported {
+        let taken = self.fetched_holding(root, account, now_millis, &HashSet::new());
+        assert!(taken, "the root is in doubt");
+        std::mem::take(&mut self.unreported)
     }
 
     /// the items another device deleted that have local edits, as the account last listed them
@@ -1274,13 +1327,13 @@ impl Ledger {
     }
 
     /// give up putting back `ids`, whose files are no longer in the account or the store
-    pub(crate) fn unrestorable(&mut self, ids: &[ItemId]) -> Tidied {
+    pub(crate) fn unrestorable(&mut self, ids: &[ItemId]) {
         for id in ids {
             self.restoring.remove(id);
             self.unrestorable.insert(*id);
         }
         let ids: HashSet<ItemId> = ids.iter().copied().collect();
-        self.give_up(&ids, &Lost::Unrecoverable, &ConflictReason::Unrecoverable)
+        self.give_up(&ids, &Lost::Unrecoverable, &ConflictReason::Unrecoverable);
     }
 
     /// the items another device deleted that are being put back or that a writer holds
@@ -1309,29 +1362,24 @@ impl Ledger {
     }
 
     /// keep or give up each queued change against a fetched base
-    fn settle(&mut self, before: &Tree, tidied: &mut Tidied) {
+    fn settle(&mut self, before: &Tree) {
         let reachable = self.base.reachable();
         // an item in the library only because our trashing is unsent was not restored
         let was_trashed = before.reachable();
-        let mut kept: Vec<ItemEdit> = Vec::with_capacity(self.changes.len());
-        for change in std::mem::take(&mut self.changes) {
-            match change {
-                ItemEdit::Purge { id, .. } if reachable.in_root(id) && was_trashed.in_trash(id) => {
-                    tidied.lost.push(LostEdit {
-                        edit: change,
-                        lost: Lost::Restored,
-                    });
-                }
-                _ => kept.push(change),
-            }
-        }
+        let restored = |change: &ItemEdit| matches!(change, ItemEdit::Purge { id, .. } if reachable.in_root(*id) && was_trashed.in_trash(*id));
+        let (dropped, kept): (Vec<ItemEdit>, Vec<ItemEdit>) = std::mem::take(&mut self.changes)
+            .into_iter()
+            .partition(restored);
         self.changes = kept;
-        self.drop_not_inside(tidied);
+        for change in dropped {
+            self.lose(change, Lost::Restored);
+        }
+        self.drop_not_inside();
     }
 
     /// give up each purge an item was taken along in whose folder or the trash no longer
     /// holds it
-    fn drop_not_inside(&mut self, tidied: &mut Tidied) {
+    fn drop_not_inside(&mut self) {
         let along = |change: &ItemEdit| {
             matches!(
                 change,
@@ -1387,7 +1435,7 @@ impl Ledger {
         let mut kept: Vec<ItemEdit> = Vec::with_capacity(self.changes.len());
         for change in std::mem::take(&mut self.changes) {
             match left(&change) {
-                Some(lost) => tidied.lost.push(LostEdit { edit: change, lost }),
+                Some(lost) => self.lose(change, lost),
                 None => kept.push(change),
             }
         }
@@ -1520,7 +1568,11 @@ impl Ledger {
     ) -> u64 {
         self.base = landed;
         let base = Arc::clone(&self.base);
-        self.restoring.retain(|id, _| base.get(*id).is_none());
+        let put_back = self
+            .restoring
+            .extract_if(.., |id, _| base.get(*id).is_some())
+            .map(|(id, _)| id);
+        self.unreported.recovered.extend(put_back);
         let (waiting, sent): (Vec<ItemEdit>, Vec<ItemEdit>) = self
             .changes
             .drain(..staged.cut.min(self.changes.len()))
@@ -1550,7 +1602,7 @@ impl Ledger {
                     landed_edits.extend(self.settle_landed(key, outcome));
                 }
                 FileResult::Kept(reason) => {
-                    self.keep(&outcome.id, outcome.file, reason);
+                    self.keep(outcome.id, outcome.file, reason.clone());
                 }
             }
         }

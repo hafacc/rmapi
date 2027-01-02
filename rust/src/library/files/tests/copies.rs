@@ -1036,6 +1036,59 @@ async fn the_ink_of_an_added_page_that_a_list_changed_elsewhere_leaves_out_is_ke
 }
 
 #[tokio::test]
+async fn a_conflict_of_a_page_and_of_a_writers_copy_of_it_each_give_their_ink() {
+    let cloud = FakeCloud::default();
+    let mut content = notebook(&[]);
+    let fields = content.as_object_mut().unwrap();
+    fields.remove("cPages");
+    let listed = json!([PageId::named("t0"), PageId::named("t1")]);
+    fields.insert("pages".to_owned(), listed);
+    fields.insert("pageCount".to_owned(), json!(2));
+    let doc = insert_document(&cloud, "listed", &content, &[("t0", &seed())]);
+    let blobs = &MemoryStore::new();
+    let restart = |saved: &SavedState| {
+        let options = LibraryOptions::default();
+        reopen(&cloud, blobs, saved, &options, this_install())
+    };
+    let library = restart(&SavedState::default());
+    synced(&library).await;
+
+    let document = library.document(doc).unwrap();
+    let page = document.page(PageId::named("t0")).await.unwrap().unwrap();
+    let mut copies = document
+        .copy_pages(&[page], PagePosition::End)
+        .await
+        .unwrap();
+    let copy = copies.next().unwrap();
+    let mut open = copy.open(DeviceModel::Rm110).await.unwrap();
+    open.edit().unwrap().add_layer("late").unwrap();
+    content["pages"] = json!([PageId::named("t1"), PageId::named("t0")]);
+    let bytes = serde_json::to_vec(&content).unwrap();
+    let later = crate::now_millis() + 5_000;
+    cloud.put_file(doc.text().as_str(), &format!("{doc}.content"), bytes, later);
+    synced(&library).await;
+    open.close().await.unwrap();
+    synced(&library).await;
+
+    let library = restart(&saved_now(&library));
+    let mut kept = library.kept_conflicts();
+    assert_eq!(kept.len(), 2, "the copy has no place in the list");
+    let mut drawn: Vec<bool> = Vec::new();
+    for conflict in &kept {
+        let bytes = library.conflict_bytes(conflict).await.unwrap();
+        let page = Page::read(&bytes).unwrap();
+        drawn.push(page.layers().any(|layer| layer.name() == "late"));
+    }
+    assert_eq!(drawn, [false, true], "each gives its own ink");
+
+    // the copy with less ink goes, and stays gone, and what the writer drew does not
+    assert!(library.discard_conflict(&kept.remove(0)));
+    assert_eq!(library.kept_conflicts(), kept);
+    let again = restart(&saved_now(&library));
+    assert_eq!(again.kept_conflicts(), kept);
+}
+
+#[tokio::test]
 async fn ink_on_a_page_another_device_deletes_before_it_is_sent_is_kept() {
     for plain in [false, true] {
         let cloud = FakeCloud::default();
@@ -1220,6 +1273,41 @@ async fn ink_waits_for_its_list_though_the_account_holds_an_unlisted_page_of_its
     assert_eq!(account_pages(&cloud, &target), [PageId::named("t0"), added]);
     let ink = Page::read(&account_ink(&cloud, target, added).unwrap()).unwrap();
     assert!(ink.layers().any(|layer| layer.name() == "added"));
+}
+
+#[tokio::test]
+async fn a_conflict_discarded_before_a_sync_reported_it_is_not_reported() {
+    for restarted in [false, true] {
+        let cloud = FakeCloud::default();
+        let blobs = &MemoryStore::new();
+        let doc = insert_notebook(&cloud, "notes", &[("p0", None), ("p1", Some(seed()))]);
+        let restart = |saved: &SavedState| {
+            let options = LibraryOptions::default();
+            reopen(&cloud, blobs, saved, &options, this_install())
+        };
+        let mut library = restart(&SavedState::default());
+        synced(&library).await;
+        let document = library.document(doc).unwrap();
+        let drawn = document.page(PageId::named("p1")).await.unwrap().unwrap();
+        let mut open = drawn.open(DeviceModel::Rm110).await.unwrap();
+        open.edit().unwrap().add_layer("ink").unwrap();
+        cloud.edit_content(doc.text().as_str(), |content| {
+            let deleted = json!({ "timestamp": "2:9", "value": 1 });
+            content["cPages"]["pages"][1]["deleted"] = deleted;
+        });
+        synced(&library).await;
+        open.close().await.unwrap();
+        save_now(&library);
+        let [conflict] = library.kept_conflicts().try_into().unwrap();
+        assert!(library.discard_conflict(&conflict));
+        if restarted {
+            library = restart(&saved_now(&library));
+        }
+
+        let outcome = synced(&library).await;
+        assert_eq!(outcome.report().conflicts(), [], "restarted: {restarted}");
+        assert_eq!(library.kept_conflicts(), []);
+    }
 }
 
 #[tokio::test]

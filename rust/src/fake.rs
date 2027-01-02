@@ -540,6 +540,8 @@ pub(crate) struct TestState {
     failing_appends: AtomicU64,
     /// how many appends and replaces succeeded
     writes: AtomicU64,
+    /// whether each write waits once before it takes effect and once after
+    slow: bool,
 }
 
 impl TestState {
@@ -548,6 +550,21 @@ impl TestState {
         Self {
             saved: crate::platform::MemoryState::holding(saved),
             ..Self::default()
+        }
+    }
+
+    /// an empty state whose every write waits once before it takes effect and once after, so a
+    /// process can end on either side of it
+    pub(crate) fn slow() -> Self {
+        Self {
+            slow: true,
+            ..Self::default()
+        }
+    }
+
+    async fn pause(&self) {
+        if self.slow {
+            YieldNow::new().await;
         }
     }
 
@@ -588,13 +605,19 @@ impl crate::platform::StateStore for TestState {
         if take_one(&self.failing_appends) {
             return Err(Unreachable);
         }
+        self.pause().await;
         self.write()?;
-        self.saved.append(records).await
+        self.saved.append(records).await?;
+        self.pause().await;
+        Ok(())
     }
 
     async fn replace(&self, snapshot: Bytes) -> Result<(), Unreachable> {
+        self.pause().await;
         self.write()?;
-        self.saved.replace(snapshot).await
+        self.saved.replace(snapshot).await?;
+        self.pause().await;
+        Ok(())
     }
 
     async fn load(&self) -> Result<crate::platform::SavedState, Unreachable> {
@@ -602,8 +625,11 @@ impl crate::platform::StateStore for TestState {
     }
 
     async fn clear(&self) -> Result<(), Unreachable> {
+        self.pause().await;
         self.write()?;
-        self.saved.clear().await
+        self.saved.clear().await?;
+        self.pause().await;
+        Ok(())
     }
 }
 

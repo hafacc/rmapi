@@ -6,7 +6,6 @@ use crate::files::Content;
 use crate::files::page::{DeviceModel, Page};
 use crate::library::document::{ConflictReason, EditableFile, FileEdits, Ops, Pending};
 use crate::library::files::{CopyFailure, Found, Kind as _, PageFile, merge_page_bytes};
-use crate::library::report::FileConflict;
 use crate::library::tree::Item;
 use crate::library::{FetchFailure, FetchResult, Library, OpenPageError, OpenResult, State};
 use crate::platform::Platform;
@@ -71,7 +70,8 @@ impl<P: Platform> Library<P> {
                 .edits
                 .as_ref()
                 .filter(|edits| edits.ops.is_empty() && value.is_some());
-            let ground = anchored.as_ref().or(unedited).map(|edits| edits.anchor);
+            let anchored = anchored.as_ref().map(|anchored| &anchored.edits);
+            let ground = anchored.or(unedited).map(|edits| edits.anchor);
             let mut copy = value.unwrap_or_else(|| Page::blank(model));
             let ground = if let Some(ground) = ground {
                 ground
@@ -292,6 +292,8 @@ impl<P: Platform> Library<P> {
             }
             None => Ok(ours),
         };
+        // the merge of a page finds no field both sides changed
+        let anchored = anchored.map(|anchored| anchored.edits);
         Ok(merged.map(|bytes| (anchored, bytes)))
     }
 
@@ -308,13 +310,7 @@ impl<P: Platform> Library<P> {
         {
             let mut state = lock(&self.state);
             if state.ledger.copies.get(key) == Some(copy) {
-                state.ledger.keep_copy(*id, *file, &reason);
-                state.unreported.conflicts.push(FileConflict {
-                    id: *id,
-                    file: *file,
-                    reason,
-                    hash: copy.anchor,
-                });
+                state.ledger.keep_copy(*id, *file, reason);
             }
         }
         self.announce();

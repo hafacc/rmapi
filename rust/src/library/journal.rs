@@ -3,7 +3,7 @@
 use super::change::ItemEdit;
 use super::document::{ConflictReason, EditableFile, FileOp, Kept, Logged, PageOp, Pending};
 use super::ledger::{NewDocument, RootBackup};
-use super::report::OverwrittenFields;
+use super::report::{OverwrittenFields, Unreported};
 use super::saved;
 use super::stamp::Stamp;
 use super::tree::{Item, ItemChange, Tree};
@@ -127,8 +127,11 @@ pub(crate) struct State {
     pub(crate) page_counters: Vec<(ItemId, PageId, u64)>,
     /// the items another device deleted that this device is putting back
     pub(crate) restoring: BTreeMap<ItemId, Arc<Item>>,
-    /// the fields puts found overwritten, for the next sync's report
-    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "saved")]
+    /// what the next report lists
+    #[serde(default, skip_serializing_if = "Unreported::is_empty")]
+    pub(crate) unreported: Unreported,
+    /// the overwritten fields an earlier build saved to report
+    #[serde(default, skip_serializing, with = "saved")]
     pub(crate) overwritten: Vec<OverwrittenFields>,
 }
 
@@ -171,7 +174,10 @@ pub(crate) enum Entry {
         rewritten: BTreeSet<ItemId>,
         created: BTreeMap<ItemId, NewDocument>,
         restoring: BTreeMap<ItemId, Arc<Item>>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty", with = "saved")]
+        #[serde(default, skip_serializing_if = "Unreported::is_empty")]
+        unreported: Unreported,
+        /// the overwritten fields an earlier build saved to report
+        #[serde(default, skip_serializing, with = "saved")]
         overwritten: Vec<OverwrittenFields>,
     },
     /// a document was made here
@@ -193,7 +199,12 @@ pub(crate) enum Entry {
         id: ItemId,
         #[serde(with = "saved")]
         file: EditableFile,
+        /// the copy the edits start from, which only an entry without `at` is read by
         anchor: FileHash,
+        /// the copy's place in the list of them, or `None` if an earlier build saved it, which
+        /// discarded each one on the anchor
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<usize>,
     },
     /// a writer made the first edit to its copy of a page
     CopyOpened(Pending),
@@ -223,7 +234,7 @@ pub(crate) enum Entry {
     },
     /// a document another device deleted is being put back
     Restoring { id: ItemId, item: Arc<Item> },
-    /// a put found fields both sides changed, for the next sync's report
+    /// an edit or a merge found fields both sides changed, for the next report
     Overwritten(#[serde(with = "saved")] OverwrittenFields),
 }
 
@@ -239,7 +250,7 @@ pub(crate) struct Synced {
     pub(crate) rewritten: BTreeSet<ItemId>,
     pub(crate) created: BTreeMap<ItemId, NewDocument>,
     pub(crate) restoring: BTreeMap<ItemId, Arc<Item>>,
-    pub(crate) overwritten: Vec<OverwrittenFields>,
+    pub(crate) unreported: Unreported,
 }
 
 /// the device and account a library is saved under
@@ -615,6 +626,7 @@ impl Entry {
                 rewritten,
                 created,
                 restoring,
+                unreported,
                 overwritten,
             } => Self::Synced {
                 root_hash,
@@ -630,6 +642,7 @@ impl Entry {
                 rewritten,
                 created: listed_documents(created),
                 restoring: listed_items(restoring),
+                unreported,
                 overwritten,
             },
             Self::Created { change, document } => {

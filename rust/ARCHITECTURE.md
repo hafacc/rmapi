@@ -188,7 +188,10 @@ Nothing is written to fix such a parent.
 
 The library saves itself through the platform's `StateStore`: each change adds a record,
 and now and then the records are replaced with one snapshot.
-`Library::load` reads them back, and gives the client the root's hash and generation
+What a sync has to report and a later one would not find again (`Unreported`) is part of
+that state: every loss, conflict and overwritten field is recorded in the ledger with the
+change that caused it, and leaves it only through `Library::reported`, as a sync returns.
+`Library::load` reads the state back, and gives the client the root's hash and generation
 (`Client::resume_from`), so a stale first read of the root does not take the base back to
 before an edit the library sent. State an earlier version saved has no generation, so the
 client writes the first root it reads back unchanged, unless it is the one saved, which the

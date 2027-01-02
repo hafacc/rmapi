@@ -942,8 +942,10 @@ impl<T: StdError + 'static> StdError for ExportError<T> {
 pub enum ConflictError<T> {
     /// the platform's store could not be read or written
     Store(T),
-    /// the local copy was discarded or could not be read
+    /// the local copy could not be read
     Copy(CopyError),
+    /// the conflict was discarded, and its local copy with it
+    Discarded,
 }
 
 impl<T> Display for ConflictError<T> {
@@ -951,6 +953,7 @@ impl<T> Display for ConflictError<T> {
         match self {
             Self::Store(_) => write_store(formatter),
             Self::Copy(error) => Display::fmt(error, formatter),
+            Self::Discarded => formatter.write_str("the conflict was discarded"),
         }
     }
 }
@@ -963,6 +966,7 @@ where
         match self {
             Self::Store(error) => Some(error),
             Self::Copy(error) => error.source(),
+            Self::Discarded => None,
         }
     }
 }

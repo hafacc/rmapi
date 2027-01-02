@@ -6,7 +6,7 @@ use crate::entities::FileHash;
 use crate::entities::{BodyKind, DocumentKind, ItemId, Parent};
 use crate::entities::{DocumentBody, StoredBody};
 use crate::fake::Unreachable;
-use crate::fake::{FakeCloud, TestEnv, id, options};
+use crate::fake::{FakeCloud, TestEnv, TestState, id, options};
 use crate::library::Handles as _;
 use crate::library::LibraryOptions;
 use crate::library::Place as _;
@@ -18,6 +18,8 @@ use crate::platform::{Blob, MemoryStore, Store};
 use bytes::Bytes;
 use std::assert_matches;
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::task::Poll;
 
 /// create a document through the handle of the root or of `folder`, and return its id
 async fn create<P: Platform>(
@@ -522,10 +524,10 @@ async fn a_document_whose_body_the_store_lost_is_given_up_and_the_rest_is_sent()
 #[tokio::test]
 async fn a_sweep_while_a_document_is_being_made_keeps_its_body() {
     let cloud = FakeCloud::default();
-    let stored = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stored = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let library = reopen(
         &cloud,
-        crate::test_support::SlowStore::new(std::sync::Arc::clone(&stored), |_| true),
+        crate::test_support::SlowStore::new(Arc::clone(&stored), |_| true),
         &SavedState::default(),
         &LibraryOptions::default(),
         this_install(),
@@ -775,4 +777,91 @@ async fn a_body_being_stored_holds_up_no_other_edit() {
     let stored = tree.get(doc).unwrap().body(BodyKind::Pdf).unwrap().hash;
     assert_eq!(stored, FileHash::of(&body));
     assert!(library.store().blobs.get_now(stored).is_some());
+}
+
+#[tokio::test]
+async fn a_document_given_up_by_a_failed_sync_is_reported_after_a_restart() {
+    let cloud = FakeCloud::default();
+    cloud.insert_item(id("folder").text().as_str(), "books", Parent::Root);
+    let store = MemoryStore::new();
+    let restart = |saved: &SavedState| {
+        reopen(
+            &cloud,
+            &store,
+            saved,
+            &LibraryOptions::default(),
+            this_install(),
+        )
+    };
+    let library = restart(&SavedState::default());
+    synced(&library).await;
+    let body = b"%PDF soon gone";
+    let given = DocumentBody::Given {
+        body: &Bytes::from_static(body),
+        kind: BodyKind::Pdf,
+    };
+    let doc = create(&library, "gone", given, None, &DocumentOptions::default())
+        .await
+        .unwrap();
+    library.rename(id("folder"), "shelf").unwrap();
+    store.lose(FileHash::of(body));
+
+    cloud.lose_root_write_answers(1);
+    let failed = library.sync(&crate::library::SyncOptions::default()).await;
+    assert!(failed.is_err(), "{failed:?}");
+    let library = restart(&saved_now(&library));
+    assert!(library.tree().get(doc).is_none());
+
+    let outcome = synced(&library).await;
+    let lost = &outcome.report().lost_edits;
+    assert!(
+        lost.iter().any(|lost| lost.id() == doc),
+        "the document given up is never reported: {outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_document_given_up_by_a_sync_dropped_at_its_last_save_is_reported_by_the_next() {
+    let cloud = FakeCloud::default();
+    let store = MemoryStore::new();
+    let client = crate::fake::from_session(
+        TestEnv::with_store(cloud.clone(), &store).with_state(Arc::new(TestState::slow())),
+        crate::fake::given_session(),
+        &options(),
+    );
+    let library = Library::load(client, &LibraryOptions::default())
+        .await
+        .unwrap();
+    synced(&library).await;
+    let body = b"%PDF soon gone";
+    let given = DocumentBody::Given {
+        body: &Bytes::from_static(body),
+        kind: BodyKind::Pdf,
+    };
+    let doc = create(&library, "gone", given, None, &DocumentOptions::default())
+        .await
+        .unwrap();
+    library.root().create_folder("shelf");
+    store.lose(FileHash::of(body));
+
+    let sync_options = crate::library::SyncOptions::default();
+    let mut sync = Box::pin(library.sync(&sync_options));
+    std::future::poll_fn(|context| {
+        let running = sync.as_mut().poll(context).is_pending();
+        assert!(running, "the sync ends before it can be dropped");
+        if library.unsent() == 0 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    drop(sync);
+
+    let outcome = synced(&library).await;
+    let lost = &outcome.report().lost_edits;
+    assert!(
+        lost.iter().any(|lost| lost.id() == doc),
+        "the document given up is never reported: {outcome:?}"
+    );
 }
