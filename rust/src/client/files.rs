@@ -176,13 +176,7 @@ impl<P: Platform> Client<P> {
         item: DocumentRef,
         mut files: Vec<(PageId, &mut F)>,
     ) -> PutResult<DocumentRef, P> {
-        let mut seen = HashSet::with_capacity(files.len());
-        if let Some((page, _)) = files.iter().find(|(page, _)| !seen.insert(*page)) {
-            return Err(PutPageError::PageTwice {
-                id: item.id(),
-                page: *page,
-            });
-        }
+        refuse_page_twice(item, files.iter().map(|(page, _)| *page))?;
         let checked: Vec<(FileName, Option<FileHash>, Option<StagedBlob>)> = files
             .iter()
             .map(|(page, file)| {
@@ -410,6 +404,7 @@ impl<P: Platform> Client<P> {
     /// item's `.metadata` now and counts its version up, in the same root write.
     ///
     /// # Errors
+    /// [`PutPageError::PageTwice`] if a page is given twice, before anything is read,
     /// [`PutPageError::PagesNotFound`] if the document does not list a page,
     /// [`PutPageError::NotFound`] if the account no longer lists the document,
     /// [`PutPageError::HashChanged`] if the document changed since `item` was read, and
@@ -461,6 +456,7 @@ impl<P: Platform> Client<P> {
         item: DocumentRef,
         pages: &[(PageId, Bytes)],
     ) -> PutResult<DocumentRef, P> {
+        refuse_page_twice(item, pages.iter().map(|(page, _)| *page))?;
         let staged = pages
             .iter()
             .map(|(page, bytes)| {
@@ -594,4 +590,19 @@ pub(super) fn read_page<T>(
         }
         .into()
     })
+}
+
+/// refuse a write of `item` that gives one of `pages` twice
+fn refuse_page_twice<T>(
+    item: DocumentRef,
+    pages: impl IntoIterator<Item = PageId>,
+) -> std::result::Result<(), PutPageError<T>> {
+    let mut seen = HashSet::new();
+    match pages.into_iter().find(|page| !seen.insert(*page)) {
+        Some(page) => Err(PutPageError::PageTwice {
+            id: item.id(),
+            page,
+        }),
+        None => Ok(()),
+    }
 }

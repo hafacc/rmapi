@@ -88,6 +88,8 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   restored from a backup does, instead of showing the newer state and failing every write
   until it restarts. When an answer is older than one it has seen, `Client::refresh` writes
   that older root back unchanged, which the account refuses unless it is still there.
+- `Client::put_many_pages` refuses a page given twice with `PutPageError::PageTwice`, before it
+  reads anything, instead of writing only the last of the two.
 
 ## [0.1.3] - 2026-11-29
 
