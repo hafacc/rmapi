@@ -481,6 +481,30 @@ fn a_seeding_is_one_root_write_of_every_item() {
     assert_eq!((loose.kind, loose.name.as_str()), (None, ""));
 }
 
+#[cfg(feature = "client")]
+#[tokio::test]
+async fn a_seeded_notebook_with_no_pages_reads_and_takes_a_page() {
+    let cloud = FakeCloud::default();
+    let empty = "aaaaaaaa-bbbb-4ccc-8ddd-000000000009";
+    cloud
+        .seeding()
+        .notebook(empty, "empty", crate::Parent::Root, &[])
+        .put()
+        .unwrap();
+    let api = crate::fake::client(&cloud);
+    let listing = api.list_items_with_content().await.unwrap();
+    assert!(listing.unreadable().is_empty());
+    let item = listing.items().first().unwrap().item();
+    let item = api
+        .check_kind::<crate::kind::Document>(item.untyped())
+        .await
+        .unwrap();
+    let mut content = crate::ClientFiles::content(&api, item).await.unwrap();
+    assert_eq!(content.page_order().count(), 0);
+    content.add_page(crate::files::PagePosition::End).unwrap();
+    content.push(crate::OnConflict::Fail).await.unwrap();
+}
+
 #[test]
 fn the_sample_account_has_its_share_of_each_kind() {
     let cloud = FakeCloud::default();

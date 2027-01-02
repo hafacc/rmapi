@@ -1344,22 +1344,14 @@ impl Pending {
                 })
             })
             .collect();
-        let mut c_pages = serde_json::Map::new();
-        if let Some(first) = pages.first() {
-            c_pages.insert(
-                "lastOpened".to_owned(),
-                json!({ "timestamp": "1:1", "value": first.id.to_string() }),
-            );
-        }
-        c_pages.insert(
-            "original".to_owned(),
-            json!({ "timestamp": "0:0", "value": -1 }),
-        );
-        c_pages.insert("pages".to_owned(), Value::Array(listed));
-        c_pages.insert(
-            "uuids".to_owned(),
-            json!([{ "first": "11111111-2222-4333-8444-555555555555", "second": 1 }]),
-        );
+        // a `.content` without the key does not read
+        let first = pages.first().map(|page| page.id.to_string());
+        let c_pages = json!({
+            "lastOpened": { "timestamp": "1:1", "value": first.unwrap_or_default() },
+            "original": { "timestamp": "0:0", "value": -1 },
+            "pages": listed,
+            "uuids": [{ "first": "11111111-2222-4333-8444-555555555555", "second": 1 }],
+        });
         let content = json!({
             "coverPageNumber": 0,
             "documentMetadata": {},
