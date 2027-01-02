@@ -422,6 +422,7 @@ async fn edits_whose_last_merged_copy_the_store_lost_are_kept_rather_than_failin
 }
 
 mod copies;
+mod in_flight;
 mod objects;
 mod open;
 mod pages;

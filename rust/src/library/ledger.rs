@@ -9,7 +9,7 @@ use judge::{Verdict, creates, judge_queue, purges};
 
 use super::change::{ItemEdit, apply};
 use super::document::content_bytes;
-use super::document::{ConflictReason, EditableFile, FileEdits, Kept, Logged, Pending};
+use super::document::{ConflictReason, EditableFile, FileEdits, FileKey, Kept, Logged, Pending};
 use super::journal::{Entry, FORMAT_VERSION, Journal, Owner, Record, State as Snapshot, Synced};
 use super::report::{FileConflict, Lost, LostEdit, OverwrittenFields};
 use super::saved;
@@ -34,6 +34,14 @@ pub struct RootBackup {
     pub replaced_at: u64,
 }
 
+/// the writes of the root whose answers have not come, until the account shows what they did
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Unheard {
+    /// the latest generation one was to replace, or `None` if it may be any, as for one made
+    /// before the library was loaded
+    replaced: Option<Generation>,
+}
+
 /// the number of replaced roots a library keeps
 pub(crate) const ROOT_HISTORY_KEPT: usize = 32;
 
@@ -45,6 +53,15 @@ pub(crate) struct Tidied {
     pub(crate) conflicts: Vec<FileConflict>,
 }
 
+/// what taking in a fetched account does to what is queued
+#[derive(Debug)]
+struct Judged {
+    /// the items to put back
+    restoring: BTreeMap<ItemId, Arc<Item>>,
+    /// what becomes of each queued edit, in order
+    verdicts: Vec<Verdict>,
+}
+
 /// what a sync did with one document file's staged edits
 #[derive(Debug, Clone)]
 pub(crate) struct FileOutcome {
@@ -52,9 +69,22 @@ pub(crate) struct FileOutcome {
     pub(crate) file: EditableFile,
     /// the anchor the staged edits applied to
     pub(crate) anchor: FileHash,
+    /// the [list](FileEdits::list) they were staged from
+    pub(crate) list: u64,
     /// the number of its edits that were staged
     pub(crate) cut: usize,
     pub(crate) result: FileResult,
+    /// the copies later edits continue from once these land, for a file merged three ways
+    pub(crate) sent: Option<SentCopies>,
+}
+
+/// the hashes of what a sync sent of a file's edits, both kept in the store
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SentCopies {
+    /// the local copy the staged edits made
+    pub(crate) ours: FileHash,
+    /// the account's copy with them merged in
+    pub(crate) landed: FileHash,
 }
 
 #[derive(Debug, Clone)]
@@ -97,6 +127,11 @@ impl Staged {
             .fold(self.at, |settles, first| {
                 settles.min(first.saturating_sub(1))
             })
+    }
+
+    /// whether this covers any edit
+    pub(crate) const fn has_edits(&self) -> bool {
+        self.cut > 0 || !self.files.is_empty()
     }
 
     /// leave out the edits of `skipped`, the items the fetch could not read
@@ -148,6 +183,8 @@ pub(crate) struct Ledger {
     /// the highest counter of the ids each page edited here has held, which a new id goes past
     /// even if the account goes back to an older page
     page_counters: BTreeMap<(ItemId, PageId), u64>,
+    /// the number of lists of a file's edits begun since loading; not saved
+    lists: u64,
     /// the items the last write made, which the next fetch reads again
     pub(crate) rewritten: BTreeSet<ItemId>,
     /// the version and the items each recent version changed
@@ -162,6 +199,8 @@ pub(crate) struct Ledger {
     overwritten: Vec<OverwrittenFields>,
     /// the documents another device deleted while a writer held them; not saved
     held_open: BTreeMap<ItemId, Arc<Item>>,
+    /// the writes whose answers have not come; not saved
+    pub(crate) unheard: Option<Unheard>,
     /// the items that could not be put back; not saved
     unrestorable: BTreeSet<ItemId>,
     /// the number of local edits made since loading, which is the position of the last one
@@ -279,6 +318,7 @@ impl Ledger {
             kept: Vec::new(),
             copies: BTreeMap::new(),
             page_counters: BTreeMap::new(),
+            lists: 0,
             rewritten: BTreeSet::new(),
             changes_log: ChangeLog::default(),
             unsaved_files: HashMap::new(),
@@ -286,6 +326,7 @@ impl Ledger {
             restoring: BTreeMap::new(),
             overwritten: Vec::new(),
             held_open: BTreeMap::new(),
+            unheard: None,
             unrestorable: BTreeSet::new(),
             edits: 0,
             let_go: Vec::new(),
@@ -324,6 +365,7 @@ impl Ledger {
                 .into_iter()
                 .map(|(id, page, counter)| ((id, page), counter))
                 .collect(),
+            lists: 0,
             rewritten: snapshot.rewritten,
             changes_log: ChangeLog::default(),
             unsaved_files: HashMap::new(),
@@ -331,6 +373,7 @@ impl Ledger {
             restoring: snapshot.restoring,
             overwritten: snapshot.overwritten,
             held_open: BTreeMap::new(),
+            unheard: None,
             unrestorable: BTreeSet::new(),
             edits: 0,
             let_go: Vec::new(),
@@ -645,11 +688,8 @@ impl Ledger {
     fn let_go(&mut self, replaced: &FileEdits) {
         // a crash before the save loads the log that still builds on them
         let entry = self.journal.seq;
-        self.let_go.extend(
-            std::iter::once(replaced.anchor)
-                .chain(replaced.merged_with)
-                .map(|hash| (entry, hash)),
-        );
+        self.let_go
+            .extend(replaced.blobs().map(|hash| (entry, hash)));
     }
 
     /// start a document file's edits again from a new local copy
@@ -677,7 +717,16 @@ impl Ledger {
     }
 
     /// set a document file's edits and return the ones they replace
-    fn set_anchor(&mut self, Pending { id, file, edits }: Pending) -> Option<FileEdits> {
+    fn set_anchor(
+        &mut self,
+        Pending {
+            id,
+            file,
+            mut edits,
+        }: Pending,
+    ) -> Option<FileEdits> {
+        self.lists = self.lists.saturating_add(1);
+        edits.list = self.lists;
         self.clock = self.clock.max(edits.changed_at);
         self.changes_log.touched([id]);
         self.documents.insert((id, file), edits)
@@ -1015,23 +1064,87 @@ impl Ledger {
         self.reshow();
     }
 
-    /// take in a fetched account as the new base, where `open` is the documents a writer holds
+    /// record that a write is to replace the root of `generation`
+    // it stays unheard when it is refused, as one the account took can be answered as refused
+    pub(crate) fn writes_over(&mut self, generation: Generation) {
+        let unheard = self.unheard.get_or_insert(Unheard {
+            replaced: Some(generation),
+        });
+        unheard.replaced = unheard.replaced.map(|earlier| earlier.max(generation));
+    }
+
+    /// record that writes made before this was loaded may have gone unanswered
+    pub(crate) const fn loaded(&mut self) {
+        self.unheard = Some(Unheard { replaced: None });
+    }
+
+    /// whether a root of `generation` may be from before a write of this library's that landed
+    // the account refuses a write once its root is past the generation the write replaces
+    pub(crate) fn may_predate_a_write(&self, generation: Generation) -> bool {
+        self.unheard.is_some_and(|unheard| {
+            let replaced = unheard.replaced;
+            replaced.is_none_or(|replaced| generation <= replaced)
+        })
+    }
+
+    /// record that the account's root is known, whatever writes went unanswered
+    pub(crate) const fn heard(&mut self) {
+        self.unheard = None;
+    }
+
+    /// a test of whether another device deleted an item, going by `account` and what is queued
+    /// now
+    fn deleted_from<'account>(
+        &self,
+        account: &'account Tree,
+    ) -> impl Fn(&ItemId) -> bool + use<'account> {
+        let made_or_purged = creates(&self.changes).chain(purges(&self.changes));
+        let ours: HashSet<ItemId> = made_or_purged.copied().collect();
+        move |id| account.get(*id).is_none() && !ours.contains(id)
+    }
+
+    /// work out what taking in `account` does to what is queued
+    fn judge(&self, account: &Tree) -> Judged {
+        let creating: HashSet<ItemId> = creates(&self.changes).copied().collect();
+        let restoring = self.restorable(&self.base, self.deleted_from(account));
+        let verdicts = judge_queue(&self.changes, &self.base, account, &creating, &restoring);
+        Judged {
+            restoring,
+            verdicts,
+        }
+    }
+
+    /// take in a fetched account as the new base, where `open` is the documents a writer holds,
+    /// and return what that did to the queue
+    ///
+    /// It is not taken in, and this returns `None`, if that would drop a queued edit as already
+    /// there while the root may be from before a write of this library's. The caller then
+    /// confirms the root and calls again.
+    // the edits are judged and dropped under one lock, so none is dropped on another judgment
     pub(crate) fn fetched_holding(
         &mut self,
         root: &RootInfo,
         account: &Tree,
         now_millis: u64,
         open: &HashSet<ItemId>,
-    ) -> Tidied {
+    ) -> Option<Tidied> {
+        let Judged {
+            restoring,
+            verdicts,
+        } = self.judge(account);
+        let settles = |verdict: &Verdict| matches!(verdict, Verdict::Settled);
+        if verdicts.iter().any(settles) && self.may_predate_a_write(root.generation) {
+            return None;
+        }
+        if !self.may_predate_a_write(root.generation) {
+            // the account can no longer take the writes
+            self.heard();
+        }
         let before = Arc::clone(&self.base);
-        let creating: HashSet<ItemId> = creates(&self.changes).copied().collect();
         let mut tidied = Tidied::default();
         self.unrestorable.retain(|id| account.get(*id).is_none());
-        let purging: HashSet<ItemId> = purges(&self.changes).copied().collect();
-        let deleted_elsewhere = |id: &ItemId| {
-            account.get(*id).is_none() && !creating.contains(id) && !purging.contains(id)
-        };
-        self.restoring = self.restorable(&before, deleted_elsewhere);
+        let deleted_elsewhere = self.deleted_from(account);
+        self.restoring = restoring;
         self.held_open = open
             .iter()
             .filter(|id| {
@@ -1045,7 +1158,6 @@ impl Ledger {
             })
             .collect();
         let mut surviving = Vec::with_capacity(self.changes.len());
-        let verdicts = judge_queue(&self.changes, &before, account, &creating, &self.restoring);
         for (change, verdict) in std::mem::take(&mut self.changes).into_iter().zip(verdicts) {
             match verdict {
                 Verdict::Keep => surviving.push(change),
@@ -1089,13 +1201,14 @@ impl Ledger {
         self.reproject();
         // the entry is written by `flush_sync`
         self.journal.sync_due = true;
-        tidied
+        Some(tidied)
     }
 
     /// [`fetched_holding`](Ledger::fetched_holding) with no writer holding anything
     #[cfg(test)]
     pub(crate) fn fetched(&mut self, root: &RootInfo, account: &Tree, now_millis: u64) -> Tidied {
         self.fetched_holding(root, account, now_millis, &HashSet::new())
+            .expect("the root is in doubt")
     }
 
     /// the items another device deleted that have local edits, as the account last listed them
@@ -1253,9 +1366,9 @@ impl Ledger {
         self.changes = kept;
     }
 
-    pub(crate) fn stage(&self) -> Staged {
+    pub(crate) fn stage(&mut self) -> Staged {
         let held = self.held();
-        let files = self
+        let files: Vec<Pending> = self
             .pending_files()
             .into_iter()
             .filter_map(|mut pending| {
@@ -1270,6 +1383,9 @@ impl Ledger {
                 }
             })
             .collect();
+        for pending in &files {
+            self.may_send(pending);
+        }
         Staged {
             base: Arc::clone(&self.base),
             snapshot: Arc::clone(&self.derived),
@@ -1280,6 +1396,31 @@ impl Ledger {
             withheld: HashSet::new(),
             first_edits: self.first_edits.clone(),
             withheld_from: None,
+        }
+    }
+
+    /// note that the account may be sent the edits of `staged`
+    // the fetch before it has the next save write every file's edits, with this
+    fn may_send(&mut self, staged: &Pending) {
+        // a page's edits are merged by their ids alone
+        if matches!(staged.file, EditableFile::Page(_)) {
+            return;
+        }
+        let point = staged.edits.point(staged.edits.ops.len());
+        if let Some(edits) = self.documents.get_mut(&(staged.id, staged.file)) {
+            edits.sent_at(point);
+        }
+    }
+
+    /// take every edit loaded as one the account may have been sent, since a crash can come
+    /// between a write and the save of its answer
+    pub(crate) fn loaded_edits_may_be_sent(&mut self) {
+        for ((_, file), edits) in &mut self.documents {
+            if !matches!(file, EditableFile::Page(_)) && edits.sent_at(edits.point(edits.ops.len()))
+            {
+                // saved with the next edit, or a second load would count that one as sent too
+                self.journal.sync_due = true;
+            }
         }
     }
 
@@ -1321,18 +1462,7 @@ impl Ledger {
             let key = (outcome.id, outcome.file);
             match &outcome.result {
                 FileResult::Landed => {
-                    let Some(edits) = self.documents.get_mut(&key) else {
-                        continue;
-                    };
-                    // the anchor changed, so the next pass merges again
-                    if edits.anchor != outcome.anchor {
-                        continue;
-                    }
-                    // edits after the cut stay for the next pass
-                    if edits.ops.len() == outcome.cut {
-                        self.unsaved_files.remove(&key);
-                        landed_edits.extend(self.documents.remove(&key));
-                    }
+                    landed_edits.extend(self.settle_landed(key, outcome));
                 }
                 FileResult::Kept(reason) => {
                     self.keep(&outcome.id, outcome.file, reason);
@@ -1358,6 +1488,36 @@ impl Ledger {
         for edits in &landed_edits {
             self.let_go(edits);
         }
+    }
+
+    /// drop the edits of a file that `outcome` landed, so the ones made since continue from
+    /// what was sent, and return the edits as they were if any were dropped
+    fn settle_landed(&mut self, key: FileKey, outcome: &FileOutcome) -> Option<FileEdits> {
+        let edits = self.documents.get_mut(&key)?;
+        // not by the anchor, which a merge made meanwhile can give again
+        let staged = edits.list == outcome.list;
+        if staged && edits.ops.len() == outcome.cut {
+            self.unsaved_files.remove(&key);
+            return self.documents.remove(&key);
+        }
+        // a page's edits merge again by their ids
+        let sent = outcome.sent?;
+        let before = edits.clone();
+        edits.sent.clear();
+        if staged {
+            self.lists = self.lists.saturating_add(1);
+            edits.list = self.lists;
+            edits.anchor = sent.ours;
+            edits.merged_with = Some(sent.ours);
+            edits.ops = edits.ops.split_off(outcome.cut);
+            if let Some(unsaved) = self.unsaved_files.get_mut(&key) {
+                unsaved.from = unsaved.from.saturating_sub(outcome.cut);
+            }
+        } else {
+            // an edit made since merged in the account's copy, as this sync did
+            edits.merged_with = Some(sent.landed);
+        }
+        Some(before)
     }
 }
 

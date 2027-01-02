@@ -310,7 +310,7 @@ impl<P: Platform> Client<P> {
 
     /// `fetched` as the account now has it, after writing it back, which fails unless the
     /// account is really at it
-    async fn confirm(&self, fetched: RootInfo) -> Result<RootInfo, P> {
+    pub(crate) async fn confirm(&self, fetched: RootInfo) -> Result<RootInfo, P> {
         let before = self.held_root();
         let update = self
             .raw

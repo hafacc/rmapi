@@ -480,7 +480,11 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
    `mutations_for` (over `derive`, `src/library/diff.rs`) works out the library edits.
    `Client::commit_reporting` (`src/client/commit.rs`) uploads everything and swaps the
    root once.
-   `land` records what was written as the new base.
+   `land` records what was written as the new base, and `Ledger::settle_landed` drops the
+   edits it sent, leaving the ones made meanwhile on what was sent.
+   Each point a file may have been sent at is kept (`SentAt`, `src/library/document.rs`)
+   until then, and `Library::merged_onto` merges the edits between two points on their own
+   (`docs/crdt.md`, "Whether a write landed").
 7. `gated_pass` saves again (`save_and_compact`), and once the records outgrow the last
    snapshot, `compact` replaces them with a new one through `StateStore::replace`.
 

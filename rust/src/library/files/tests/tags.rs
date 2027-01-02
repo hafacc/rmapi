@@ -2,7 +2,7 @@
 
 use super::{account_content, insert_notebook};
 use crate::entities::{InstallId, ItemId, PageId, Parent};
-use crate::fake::{FakeCloud, TestEnv, id};
+use crate::fake::{FakeCloud, TestEnv, Unreachable, id};
 use crate::files::{Content, Tags};
 use crate::library::Handles as _;
 use crate::library::Place as _;
@@ -504,6 +504,8 @@ async fn a_tag_edit_whose_stored_copy_does_not_read_is_kept_and_not_sent() {
                 merged_with: None,
                 changed_at: 0,
                 ops: crate::library::document::Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             },
         });
 
@@ -546,6 +548,8 @@ async fn an_edited_item_whose_content_no_longer_reads_shows_the_account_s_tags()
                 merged_with: None,
                 changed_at: 0,
                 ops: crate::library::document::Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             },
         });
 
@@ -582,6 +586,8 @@ async fn a_document_purged_here_takes_its_unsent_edits_with_it() {
                 merged_with: None,
                 changed_at: 0,
                 ops: crate::library::document::Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             },
         });
     library.document(other).unwrap().purge().unwrap();
@@ -741,4 +747,139 @@ async fn a_trashed_item_leaves_its_tags_out_until_it_is_restored() {
     document.restore().unwrap();
     folder.restore().unwrap();
     assert_eq!(in_use(&library).await, ["kept", "unsent"]);
+}
+
+/// the platform of a library whose blobs outlive it
+type OnBlobs<'blobs> = TestEnv<&'blobs MemoryStore<Unreachable>>;
+
+/// what of the document `doc` an edit sets and sets back
+#[derive(Debug, Clone, Copy)]
+enum SetBack {
+    Tag,
+    Field,
+    Name,
+    Place,
+    Star,
+}
+
+/// change what `edit` names of the document `doc` in `library`, or set it back
+async fn set(library: &Library<OnBlobs<'_>>, doc: ItemId, edit: SetBack, back: bool) {
+    match edit {
+        SetBack::Tag if back => {
+            library.remove_tag(doc, "mine").await.unwrap();
+        }
+        SetBack::Tag => {
+            library.add_tag(doc, "mine").await.unwrap();
+        }
+        SetBack::Field => {
+            let scale = crate::files::ContentField::TextScale(if back { 1.0 } else { 2.0 });
+            library.set_content_field(doc, &scale).await.unwrap();
+        }
+        SetBack::Name => {
+            let name = if back { "notes" } else { "mine" };
+            library.rename(doc, name).unwrap();
+        }
+        SetBack::Place if back => {
+            library.move_to(doc, Parent::Root).unwrap();
+        }
+        SetBack::Place => {
+            let folder = Parent::Folder(id("folder"));
+            library.move_to(doc, folder).unwrap();
+        }
+        SetBack::Star => {
+            library.star(doc, !back).unwrap();
+        }
+    }
+}
+
+/// what the account holds of `doc` that a [`SetBack`] changes
+fn held(cloud: &FakeCloud, doc: ItemId) -> (Vec<String>, String, String, Parent, bool) {
+    let content = account_content(cloud, &doc);
+    let metadata = cloud.metadata(doc.text().as_str()).unwrap();
+    (
+        names(&content).iter().map(ToString::to_string).collect(),
+        content.as_document().unwrap().text_scale().to_string(),
+        metadata.name().to_owned(),
+        metadata.parent(),
+        metadata.starred(),
+    )
+}
+
+#[tokio::test]
+async fn what_is_set_back_after_an_unheard_write_stays_so_past_a_stale_root() {
+    let edits = [
+        SetBack::Tag,
+        SetBack::Field,
+        SetBack::Name,
+        SetBack::Place,
+        SetBack::Star,
+    ];
+    for (edit, restarted) in edits
+        .into_iter()
+        .flat_map(|edit| [(edit, false), (edit, true)])
+    {
+        let cloud = FakeCloud::default();
+        cloud.insert_item(id("folder").text().as_str(), "folder", Parent::Root);
+        let doc = tagged_notebook(&cloud);
+        let blobs = &MemoryStore::new();
+        let restart = |saved: &SavedState| {
+            let options = LibraryOptions::default();
+            reopen(&cloud, blobs, saved, &options, this_install())
+        };
+        let mut library = restart(&SavedState::default());
+        synced(&library).await;
+        let set_back = held(&cloud, doc);
+        let before = (cloud.root_hash(), cloud.generation());
+
+        set(&library, doc, edit, false).await;
+        cloud.lose_root_write_answers(1);
+        let unheard = library.sync(&SyncOptions::default()).await;
+        assert!(unheard.is_err(), "{unheard:?}");
+        assert_ne!(held(&cloud, doc), set_back, "{edit:?} landed");
+        set(&library, doc, edit, true).await;
+        if restarted {
+            library = restart(&saved_now(&library));
+        }
+        cloud.answer_roots_with([before]);
+        let _ = library.sync(&SyncOptions::default()).await;
+
+        synced(&library).await;
+        assert_eq!(
+            held(&cloud, doc),
+            set_back,
+            "{edit:?} comes back, {restarted}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_name_given_as_the_tablet_did_stays_past_a_root_from_before_an_unheard_write() {
+    let cloud = FakeCloud::default();
+    let doc = tagged_notebook(&cloud);
+    let blobs = &MemoryStore::new();
+    let restart = |saved: &SavedState| {
+        let options = LibraryOptions::default();
+        reopen(&cloud, blobs, saved, &options, this_install())
+    };
+    let library = restart(&SavedState::default());
+    synced(&library).await;
+    library.rename(doc, "mine").unwrap();
+    cloud.edit_metadata(doc.text().as_str(), |fields| {
+        "tablet".clone_into(&mut fields.name);
+    });
+    let tablets = (cloud.root_hash(), cloud.generation());
+
+    // killed once its write lands, before it saves what it read
+    let saved = saved_now(&library);
+    cloud.lose_root_write_answers(1);
+    let unheard = library.sync(&SyncOptions::default()).await;
+    assert!(unheard.is_err(), "{unheard:?}");
+    let library = restart(&saved);
+    library.rename(doc, "tablet").unwrap();
+    cloud.answer_roots_with([tablets]);
+    let _ = library.sync(&SyncOptions::default()).await;
+
+    synced(&library).await;
+    let metadata = cloud.metadata(doc.text().as_str()).unwrap();
+    assert_eq!(metadata.name(), "tablet");
 }

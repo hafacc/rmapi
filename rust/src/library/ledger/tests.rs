@@ -636,3 +636,26 @@ fn a_reader_too_far_behind_starts_again() {
     let names: Vec<&str> = delta.changed().map(|(_, item)| item.name()).collect();
     assert_eq!(names, ["last"]);
 }
+
+#[test]
+fn an_unheard_write_stays_in_doubt_until_the_root_is_sure() {
+    let mut ledger = Ledger::empty(Owner::named("device"));
+    ledger.fetched(&root(1), &Tree::default(), 0);
+    ledger.writes_over(Generation(1));
+    // a pass with nothing to send
+    let staged = ledger.stage();
+    ledger.committed(
+        &staged,
+        &root(1),
+        Arc::clone(&staged.snapshot),
+        0,
+        None,
+        &[],
+    );
+    assert!(ledger.may_predate_a_write(Generation(1)));
+    ledger.writes_over(Generation(0));
+    assert!(ledger.may_predate_a_write(Generation(1)), "the later one");
+    assert!(!ledger.may_predate_a_write(Generation(2)));
+    ledger.heard();
+    assert!(!ledger.may_predate_a_write(Generation(1)));
+}

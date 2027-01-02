@@ -589,6 +589,8 @@ async fn definition_edits_on_a_copy_that_does_not_read_are_kept_as_a_conflict() 
                 merged_with: None,
                 changed_at: 0,
                 ops: crate::library::document::Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             },
         });
 
@@ -623,6 +625,8 @@ async fn a_rename_sent_while_definition_edits_are_held_back_names_the_account_s_
                 merged_with: None,
                 changed_at: 0,
                 ops: crate::library::document::Ops::new(),
+                sent: Vec::new(),
+                list: 0,
             },
         });
     library

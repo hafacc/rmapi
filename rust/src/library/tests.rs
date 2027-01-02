@@ -21,6 +21,7 @@ use crate::test_support::FaultyStore;
 use crate::test_support::assert_send;
 use bytes::Bytes;
 use futures_util::FutureExt as _;
+use futures_util::future::{Either, select};
 use std::assert_matches;
 
 pub(super) fn cloud_client(cloud: &FakeCloud) -> Client<TestEnv> {
@@ -198,6 +199,31 @@ pub(super) async fn synced<B: Store<Error = Unreachable>>(
         .sync(&crate::library::SyncOptions::default())
         .await
         .expect("a sync against the fake")
+}
+
+/// sync, and run `during` once the account has acted on the root write and before it answers,
+/// or after a sync that writes nothing
+pub(super) async fn sync_during<B: Store<Error = Unreachable>>(
+    cloud: &FakeCloud,
+    library: &Library<TestEnv<B>>,
+    during: impl Future<Output = ()>,
+) -> Result<SyncOutcome, super::SyncError<Unreachable>> {
+    cloud.hold_root_answer();
+    let options = crate::library::SyncOptions::default();
+    let sync = std::pin::pin!(library.sync(&options));
+    let waits = std::pin::pin!(cloud.root_write_waits());
+    match select(sync, waits).await {
+        Either::Left((outcome, _)) => {
+            cloud.answer_root_write();
+            during.await;
+            outcome
+        }
+        Either::Right(((), sync)) => {
+            during.await;
+            cloud.answer_root_write();
+            sync.await
+        }
+    }
 }
 
 #[tokio::test]
