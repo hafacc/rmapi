@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 pub(crate) const HASH_LEN: usize = 64;
 
 /// `bytes` as lower-case hex
-#[cfg(any(test, feature = "client"))]
+#[cfg(test)]
 pub(crate) fn to_hex(bytes: &[u8]) -> String {
     const_hex::encode(bytes)
 }

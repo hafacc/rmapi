@@ -1,13 +1,16 @@
-use super::{BASE_BACKOFF, MAX_BACKOFF, Notification, Notifications, parse_sync_event, socket_url};
+use super::{
+    BASE_BACKOFF, MAX_BACKOFF, Notification, Notifications, UnreadableFrame, parse_sync_event,
+    socket_url,
+};
 use crate::ClientFiles as _;
 use crate::auth::SessionToken;
 use crate::client::Client;
-use crate::error::{Error, ValidationErrorKind};
+use crate::error::Error;
 use crate::fake::{FakeCloud, TestEnv, options};
 use crate::fake_socket::{FakeSockets, Script, Step};
 use crate::platform::Frame;
 use crate::test_support::assert_send;
-use std::error::Error as _;
+use futures_util::FutureExt as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,19 +44,19 @@ fn source(event: &super::SyncEvent) -> &str {
     event.attributes.source_device_id.as_str()
 }
 
-/// the device a notification says synced, or `"reconnected"`
+/// the device a notification says synced, or `"maybe missed"`
 fn named(notification: &Notification) -> &str {
     match notification {
         Notification::Synced(event) => source(event),
-        Notification::Reconnected => "reconnected",
+        Notification::MaybeMissed => "maybe missed",
     }
 }
 
-/// the device the next sync names, after any reconnects
+/// the device the next sync names, after any that may have been missed
 async fn next_sync<R: crate::ClientRef>(notifications: &mut Notifications<R>) -> String {
     loop {
         let notification = notifications.next().await.unwrap();
-        if notification != Notification::Reconnected {
+        if notification != Notification::MaybeMissed {
             return named(&notification).to_owned();
         }
     }
@@ -118,40 +121,13 @@ fn another_kind_of_event_is_passed_over_whatever_its_shape() {
 }
 
 #[test]
-fn a_frame_missing_what_every_sync_carries_is_refused() {
+fn a_frame_missing_what_every_sync_carries_is_unreadable() {
     for key in ["event", "sourceDeviceID", "auth0UserID"] {
-        let frame = without(key);
-        let error = parse_sync_event(&frame).expect_err(key);
-        assert_eq!(error.text(), Some(frame.as_str()));
+        assert_eq!(parse_sync_event(&without(key)), Err(UnreadableFrame));
     }
-}
-
-#[test]
-fn an_envelope_shaped_differently_is_refused_with_the_text_that_failed() {
     for frame in [r#"{"message":{}}"#, r#"{"message":"hi"}"#, "{}", "not json"] {
-        let error = parse_sync_event(frame).expect_err(frame);
-        assert_eq!(error.text(), Some(frame));
+        assert_eq!(parse_sync_event(frame), Err(UnreadableFrame), "{frame}");
     }
-}
-
-#[test]
-fn each_refusal_says_which_part_was_missing() {
-    let kind = |frame: &str| parse_sync_event(frame).unwrap_err();
-    assert!(matches!(
-        kind(r#"{"message":{}}"#).kind(),
-        ValidationErrorKind::NoNotificationEvent
-    ));
-    assert!(matches!(
-        kind(r#"{"message":"hi"}"#).kind(),
-        ValidationErrorKind::NoNotificationMessage
-    ));
-    let error = kind("not json");
-    assert!(matches!(error.kind(), ValidationErrorKind::Notification(_)));
-    assert!(
-        error
-            .source()
-            .is_some_and(|source| source.downcast_ref::<crate::JsonError>().is_some())
-    );
 }
 
 #[test]
@@ -176,10 +152,7 @@ async fn a_notification_arrives_over_a_socket_carrying_the_session_token() {
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    assert_eq!(
-        named(&notifications.next().await.unwrap()),
-        "RM02A004250117J"
-    );
+    assert_eq!(next_sync(&mut notifications).await, "RM02A004250117J");
     let connects = sockets.connects();
     assert_eq!(
         connects,
@@ -203,7 +176,7 @@ async fn an_open_socket_delivers_nothing_after_signing_out() {
     ])]);
     let api = client(&sockets);
     let mut notifications = api.notifications();
-    assert_eq!(named(&notifications.next().await.unwrap()), "RM01");
+    assert_eq!(next_sync(&mut notifications).await, "RM01");
 
     api.raw().sign_out();
     let error = notifications.next().await.unwrap_err();
@@ -222,6 +195,10 @@ async fn a_call_waiting_on_a_quiet_socket_ends_on_signing_out() {
         tokio::task::yield_now().await;
         api.raw().sign_out();
     };
+    assert_eq!(
+        notifications.next().await.unwrap(),
+        Notification::MaybeMissed
+    );
     let (outcome, ()) = tokio::join!(notifications.next(), signing_out);
     let error = outcome.unwrap_err();
     assert!(error.is_unauthorized(), "{error:?}");
@@ -240,12 +217,12 @@ async fn a_socket_the_account_hangs_up_on_is_replaced_by_another() {
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    assert_eq!(named(&notifications.next().await.unwrap()), "RM01");
+    assert_eq!(next_sync(&mut notifications).await, "RM01");
     assert_eq!(
         notifications.next().await.unwrap(),
-        Notification::Reconnected
+        Notification::MaybeMissed
     );
-    assert_eq!(named(&notifications.next().await.unwrap()), "RM02");
+    assert_eq!(next_sync(&mut notifications).await, "RM02");
     assert_eq!(sockets.connects().len(), 2);
     let waits = api.platform().slept();
     assert_eq!(waits.len(), 1);
@@ -295,12 +272,9 @@ async fn a_socket_that_breaks_after_opening_is_replaced_too() {
 
     assert_eq!(
         notifications.next().await.unwrap(),
-        Notification::Reconnected
+        Notification::MaybeMissed
     );
-    assert_eq!(
-        named(&notifications.next().await.unwrap()),
-        "RM02A004250117J"
-    );
+    assert_eq!(next_sync(&mut notifications).await, "RM02A004250117J");
     assert_eq!(sockets.connects().len(), 2);
 }
 
@@ -313,40 +287,47 @@ async fn an_event_of_another_kind_never_reaches_the_caller() {
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    assert_eq!(named(&notifications.next().await.unwrap()), "RM02");
+    assert_eq!(next_sync(&mut notifications).await, "RM02");
 }
 
 #[tokio::test]
-async fn a_binary_frame_is_refused_rather_than_guessed_at() {
-    let sockets = FakeSockets::new([Script::Open(vec![Step::Frame(Frame::Binary(
-        bytes::Bytes::from_static(&[0xde, 0xad]),
-    ))])]);
+async fn a_frame_that_cannot_be_read_may_be_a_missed_sync_and_leaves_the_socket_open() {
+    let sockets = FakeSockets::new([Script::Open(vec![
+        Step::text(r#"{"message":{}}"#),
+        Step::Frame(Frame::Binary(bytes::Bytes::from_static(&[0xde, 0xad]))),
+        Step::text(&from_device("RM02")),
+    ])]);
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    let Err(Error::Validation(error)) = notifications.next().await else {
-        panic!("a binary frame was accepted");
-    };
-    assert_eq!(error.text(), Some("dead"));
-    assert!(matches!(
-        error.kind(),
-        ValidationErrorKind::BinaryNotification { length: 2 }
-    ));
-    assert_eq!(sockets.closes(), 1);
-}
-
-#[tokio::test]
-async fn a_frame_that_cannot_be_read_ends_the_stream_and_the_socket() {
-    let sockets = FakeSockets::new([Script::Open(vec![Step::text(r#"{"message":{}}"#)])]);
-    let api = client(&sockets);
-    let mut notifications = api.notifications();
-
-    let Err(Error::Validation(error)) = notifications.next().await else {
-        panic!("an unreadable frame was accepted");
-    };
-    assert_eq!(error.text(), Some(r#"{"message":{}}"#));
-    assert_eq!(sockets.closes(), 1);
+    // the first is of the socket's open
+    for expected in ["maybe missed", "maybe missed", "maybe missed", "RM02"] {
+        assert_eq!(named(&notifications.next().await.unwrap()), expected);
+    }
+    assert_eq!(sockets.closes(), 0);
     assert_eq!(sockets.connects().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sockets_that_end_after_a_frame_that_cannot_be_read_are_waited_out_too() {
+    let refusing = || Script::Open(vec![Step::text(r#"{"error":"try later"}"#)]);
+    let sockets = FakeSockets::new(std::iter::repeat_with(refusing).take(20));
+    let api = client(&sockets);
+    let mut notifications = api.notifications();
+
+    // each socket gives one for its open and one for its frame
+    for _ in 0..40 {
+        assert_eq!(
+            notifications.next().await.unwrap(),
+            Notification::MaybeMissed
+        );
+    }
+    let waits = api.platform().slept();
+    assert_eq!(waits.len(), 19);
+    assert!(
+        waits.iter().any(|wait| *wait > backoff_ceiling(5)),
+        "none waited longer than the fifth would: {waits:?}"
+    );
 }
 
 #[tokio::test]
@@ -377,7 +358,7 @@ async fn a_connected_client_renews_a_refused_session_and_opens_again() {
     cloud.answer_auth_with("a.eyJkZXZpY2UtaWQiOiJhLWRldmljZSJ9.fresh");
     let mut notifications = api.notifications();
 
-    notifications.next().await.unwrap();
+    next_sync(&mut notifications).await;
     let bearers: Vec<String> = sockets
         .connects()
         .into_iter()
@@ -408,7 +389,7 @@ async fn a_busy_auth_host_is_a_failed_open_and_tried_again() {
     let api = of_device(&cloud, &sockets);
     let mut notifications = api.notifications();
 
-    notifications.next().await.unwrap();
+    next_sync(&mut notifications).await;
     assert_eq!(cloud.traffic().session_fetches, 3);
     assert_eq!(sockets.connects().len(), 1);
     assert_eq!(api.platform().slept().len(), 2);
@@ -427,7 +408,7 @@ async fn a_busy_auth_host_while_renewing_is_a_failed_open_and_renewed_again() {
     cloud.busy_auth(1);
     let mut notifications = api.notifications();
 
-    notifications.next().await.unwrap();
+    next_sync(&mut notifications).await;
     assert_eq!(cloud.traffic().session_fetches, 3);
     assert_eq!(sockets.connects().len(), 3);
     assert_eq!(api.platform().slept().len(), 1);
@@ -456,10 +437,7 @@ async fn a_socket_that_will_not_open_is_tried_again_waiting_longer_up_to_a_bound
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    assert_eq!(
-        named(&notifications.next().await.unwrap()),
-        "RM02A004250117J"
-    );
+    assert_eq!(next_sync(&mut notifications).await, "RM02A004250117J");
     assert_eq!(sockets.connects().len(), 13);
     let waits = api.platform().slept();
     assert_eq!(waits.len(), 12);
@@ -489,7 +467,7 @@ async fn a_busy_or_failing_host_is_retried_and_any_other_refusal_ends_the_stream
     ]);
     let api = client(&sockets);
     let mut notifications = api.notifications();
-    assert!(notifications.next().await.is_ok());
+    next_sync(&mut notifications).await;
     assert_eq!(api.platform().slept().len(), 2);
 
     let sockets = FakeSockets::new([Script::Refuse(404), Script::Open(Vec::new())]);
@@ -514,29 +492,31 @@ async fn each_socket_opened_after_the_first_is_reported_as_a_reconnect() {
     let mut notifications = api.notifications();
 
     let mut seen = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         seen.push(named(&notifications.next().await.unwrap()).to_owned());
     }
-    assert_eq!(seen, ["RM01", "reconnected", "RM02"]);
+    assert_eq!(seen, ["maybe missed", "RM01", "maybe missed", "RM02"]);
     assert_eq!(sockets.connects().len(), 4);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn asking_again_after_an_error_starts_over() {
     let sockets = FakeSockets::new([
-        Script::Open(vec![Step::Frame(Frame::Binary(bytes::Bytes::new()))]),
+        Script::Open(vec![Step::text(SYNC_COMPLETE)]),
+        Script::Refuse(404),
         Script::Open(vec![Step::text(SYNC_COMPLETE)]),
     ]);
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
+    next_sync(&mut notifications).await;
     assert!(notifications.next().await.is_err());
     assert_eq!(
         notifications.next().await.unwrap(),
-        Notification::Reconnected
+        Notification::MaybeMissed
     );
-    assert!(notifications.next().await.is_ok());
-    assert_eq!(sockets.connects().len(), 2);
+    next_sync(&mut notifications).await;
+    assert_eq!(sockets.connects().len(), 3);
 }
 
 #[tokio::test(start_paused = true)]
@@ -548,7 +528,7 @@ async fn a_replaced_session_token_is_used_from_the_next_socket_on() {
     let api = client(&sockets);
     let mut notifications = api.notifications();
 
-    notifications.next().await.unwrap();
+    next_sync(&mut notifications).await;
     api.set_session(SessionToken::parse("a.eyJkZXZpY2UtaWQiOiJhLWRldmljZSJ9.fresh").unwrap())
         .unwrap();
     assert_eq!(next_sync(&mut notifications).await, "RM02A004250117J");
@@ -577,7 +557,7 @@ async fn closing_says_goodbye_to_the_open_socket_only() {
 
     notifications.close().await;
     assert_eq!(sockets.closes(), 0);
-    notifications.next().await.unwrap();
+    next_sync(&mut notifications).await;
     notifications.close().await;
     assert_eq!(sockets.closes(), 1);
 }
@@ -589,7 +569,7 @@ async fn a_stream_can_own_its_client() {
     let mut notifications: Notifications<Arc<Client<_>>> = (&shared).notifications();
     drop(shared);
 
-    assert!(notifications.next().await.is_ok());
+    next_sync(&mut notifications).await;
 }
 
 #[test]
@@ -625,4 +605,21 @@ fn an_event_and_an_item_ref_are_written_back_as_they_were_read() {
 /// the longest wait after `failures` failed opens
 fn backoff_ceiling(failures: u32) -> Duration {
     crate::backoff::ceiling(BASE_BACKOFF, MAX_BACKOFF, failures)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_call_keeps_the_open_socket_and_loses_no_sync() {
+    let sockets = FakeSockets::new([Script::Open(vec![
+        Step::Quiet,
+        Step::text(&from_device("RM01")),
+    ])]);
+    let api = client(&sockets);
+    let mut notifications = api.notifications();
+    assert_eq!(
+        notifications.next().await.unwrap(),
+        Notification::MaybeMissed
+    );
+    assert!(notifications.next().now_or_never().is_none());
+    assert_eq!(named(&notifications.next().await.unwrap()), "RM01");
+    assert_eq!(sockets.connects().len(), 1);
 }

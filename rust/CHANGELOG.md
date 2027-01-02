@@ -52,6 +52,15 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   account has, and `loaded` no longer counts the ones held already. So a small change in a big
   account goes from 0 to 100% rather than starting near 99%, and a fetch with nothing to read
   reports no `SyncProgress::Fetching`. Take the size of the account from `Library::entries`.
+- **Breaking:** `Notification::Reconnected` is now `Notification::MaybeMissed`, and
+  `Notifications::next` gives it after every socket it opens, the first included, where it
+  gave none for the first. An app that read the account before its first `next` can drop that
+  read and read at each notification alone, which also catches a sync made between the two.
+- **Breaking:** a notification frame that cannot be read no longer ends the stream with
+  `Error::Validation`. It may be of a sync, so `Notifications::next` gives
+  `Notification::MaybeMissed` for it and keeps the socket open. `ValidationErrorKind` loses
+  `Notification`, `BinaryNotification`, `NoNotificationMessage` and `NoNotificationEvent`;
+  drop any arm that matched them.
 
 ### Added
 

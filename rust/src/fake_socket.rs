@@ -24,10 +24,6 @@ pub(crate) enum Step {
     /// the connection breaks
     Break,
     /// the socket stays open and sends nothing
-    #[cfg_attr(
-        not(feature = "library"),
-        expect(dead_code, reason = "only a sign-out ends a wait on it")
-    )]
     Quiet,
 }
 

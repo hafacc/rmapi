@@ -517,7 +517,8 @@ under neither the root nor the trash, and `Handles::entries` lists them all.
 
 1. `ClientFiles::notifications` returns a `Notifications`, and `Notifications::next`
    (`src/notifications.rs`) yields an event when a device finishes a sync, or
-   `Notification::Reconnected` when a socket opened after an earlier one ended.
+   `Notification::MaybeMissed` when a socket opened, the first included, or a frame could
+   not be read, either of which may hide a sync.
    The host then calls `Library::sync`.
 2. `src/library/pass.rs` `Library::fetch` calls `Client::refresh` and reads the root
    index with `Client::entries_at`, which holds the last one parsed by its hash.
