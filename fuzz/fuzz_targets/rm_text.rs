@@ -8,6 +8,8 @@
 use libfuzzer_sys::fuzz_target;
 use rmapi::files::page::blocks::BlocksPage;
 use rmapi::files::page::{DeviceModel, Page, ParagraphStyle, TextEntry, TextOffset};
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 const AUTHORS: [&str; 2] = [
     "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",

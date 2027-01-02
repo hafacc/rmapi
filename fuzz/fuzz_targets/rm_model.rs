@@ -9,6 +9,8 @@ use rmapi::files::page::blocks::BlocksPage;
 use rmapi::files::page::blocks::{CrdtId, NodeItem};
 use rmapi::files::page::{At, Color, EncodedStroke, Page, Pen, PointBytes, Shown, Slot};
 use rmapi::fuzzing::{page_id_of, page_items, page_layer_node, page_sequence};
+// linked for the clock and randomness it gives rmapi
+use rmapi_fuzz as _;
 
 const INSTALL: &str = "5c3d2e1f-0a9b-4c8d-9e7f-6a5b4c3d2e1f";
 
