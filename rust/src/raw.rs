@@ -213,13 +213,14 @@ impl StagedBlob {
     }
 }
 
-/// how much of one file a download has read
+/// how much of a download has been read, of one file or, for a call that stores several, of
+/// them together
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DownloadProgress {
     /// the bytes read so far
     pub received: u64,
-    /// the file's size, as the account's index gives it
+    /// the size of the file or files, as the account's index gives it
     pub size: u64,
 }
 

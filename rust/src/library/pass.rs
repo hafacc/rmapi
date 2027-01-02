@@ -26,9 +26,9 @@ use std::sync::atomic::Ordering;
 
 /// how many of one document's pages to fetch at once
 pub(super) const PAGE_CONCURRENCY: usize = 64;
-/// how many bodies of documents made here to send at once, each of which a platform may
-/// hold whole
-const BODY_CONCURRENCY: usize = 4;
+/// how many bodies of documents to send or fetch at once, each of which a platform may hold
+/// whole
+pub(super) const BODY_CONCURRENCY: usize = 4;
 
 /// the smallest number of fetched items shown in one batch
 const FIRST_BATCH: usize = 32;
@@ -303,7 +303,6 @@ impl<P: Platform> Library<P> {
         // the root index, since `list_refs` drops each item's recursive size
         let index = self.client.entries_at(&root).await?;
         let refs = index.items();
-        let total = refs.len();
         let (known, walked, rewritten) = {
             let state = lock(&self.state);
             (
@@ -319,6 +318,8 @@ impl<P: Platform> Library<P> {
                 .filter(|item| known.get(item.id).and_then(|known| known.hash) != Some(item.hash))
                 .count()
         };
+        let (mut snapshot, reading) = unread(&known, refs, &rewritten);
+        let total = reading.len();
         let mut report = |loaded: usize, last: Option<ItemId>| {
             let progress = FetchProgress {
                 loaded,
@@ -329,13 +330,10 @@ impl<P: Platform> Library<P> {
             lock(&self.state).fetching = Some(progress.clone());
             on_progress(SyncProgress::Fetching(progress));
         };
-        report(0, None);
-
-        let (mut snapshot, reading) = unread(&known, refs, &rewritten);
-        let mut loaded = total.saturating_sub(reading.len());
-        if loaded > 0 {
-            report(loaded, None);
+        if total > 0 {
+            report(0, None);
         }
+        let mut loaded: usize = 0;
 
         let mut skipped = Vec::new();
         let mut waiting = reading.into_iter();

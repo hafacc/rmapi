@@ -7,6 +7,7 @@ use super::document::{
     refusal, replay_content, replay_page, replay_template,
 };
 use super::ledger::{FileOutcome, FileResult, Ledger};
+use super::pass::{BODY_CONCURRENCY, PAGE_CONCURRENCY};
 use super::report::FileConflict;
 use super::report::{DocumentFile, OverwrittenFields};
 use super::stamp::{Stamp, Stamped};
@@ -38,8 +39,9 @@ use crate::platform::Platform;
 use crate::poison::lock;
 use bytes::Bytes;
 use futures_util::future::try_join_all;
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// a kind of document file, for the parts of editing and syncing that differ by kind
 pub(crate) trait Kind {
@@ -395,6 +397,54 @@ impl Kind for TemplateFile {
         Template::merge_three(base, ours, theirs)
             .map_err(|_| ConflictReason::Content(ContentConflict::Unreadable))
     }
+}
+
+/// whether `file` is a document's body
+const fn is_body(file: &ItemFile) -> bool {
+    matches!(file.name, FileName::Role(FileRole::Body(_)))
+}
+
+/// the progress of several downloads reported as one
+struct Together<F> {
+    /// the bytes that arrived of each file
+    received: Vec<u64>,
+    /// the sum of `received`
+    arrived: u64,
+    size: u64,
+    on_progress: F,
+}
+
+impl<F: FnMut(DownloadProgress)> Together<F> {
+    /// the progress of `files`, none of which has begun
+    fn over(files: &[&ItemFile], on_progress: F) -> Self {
+        Self {
+            received: vec![0; files.len()],
+            arrived: 0,
+            size: total(files.iter().map(|file| file.size)),
+            on_progress,
+        }
+    }
+
+    /// report that `received` bytes of the file at `place` have arrived
+    fn arrived(&mut self, place: usize, received: u64) {
+        if let Some(held) = self.received.get_mut(place) {
+            self.arrived = self.arrived.saturating_sub(*held).saturating_add(received);
+            *held = received;
+        }
+        self.report();
+    }
+
+    fn report(&mut self) {
+        (self.on_progress)(DownloadProgress {
+            received: self.arrived,
+            size: self.size,
+        });
+    }
+}
+
+/// the sum of `sizes`
+fn total(sizes: impl Iterator<Item = u64>) -> u64 {
+    sizes.fold(0, u64::saturating_add)
 }
 
 /// what an edit found when it started
@@ -1011,13 +1061,76 @@ impl<P: Platform> Library<P> {
         file: &ItemFile,
         mut on_progress: impl FnMut(DownloadProgress),
     ) -> Result<(), FileError<P::Error>> {
-        let whole = DownloadProgress {
-            received: file.size,
-            size: file.size,
-        };
         if self.is_stored(id, file).await? {
-            on_progress(whole);
-        } else if matches!(file.name, FileName::Role(FileRole::Body(_))) {
+            on_progress(DownloadProgress {
+                received: file.size,
+                size: file.size,
+            });
+            Ok(())
+        } else {
+            self.fetch_file(file, on_progress).await
+        }
+    }
+
+    /// the files of `files`, those the account lists for the item `id`, that the store does
+    /// not hold
+    pub(crate) async fn unstored<'files>(
+        &self,
+        id: ItemId,
+        files: &'files [ItemFile],
+    ) -> Result<Vec<&'files ItemFile>, FileError<P::Error>> {
+        if lock(&self.state).ledger.derived.get(id).is_none() {
+            return Err(FileError::NotHeld(id));
+        }
+        let held = self.store_holds(files.iter().map(|file| file.hash)).await?;
+        Ok(files
+            .iter()
+            .zip(held)
+            .filter(|(_, held)| !held)
+            .map(|(file, _)| file)
+            .collect())
+    }
+
+    /// fetch each file of `files`, those the account lists for the item `id`, that the store
+    /// does not hold into it, giving `on_progress` the bytes of all of them together
+    pub(crate) async fn store_files(
+        &self,
+        id: ItemId,
+        files: &[ItemFile],
+        on_progress: impl FnMut(DownloadProgress),
+    ) -> Result<(), FileError<P::Error>> {
+        let mut unstored = self.unstored(id, files).await?;
+        let mut seen = HashSet::new();
+        unstored.retain(|file| seen.insert(file.hash));
+        let together = Mutex::new(Together::over(&unstored, on_progress));
+        let together = &together;
+        lock(together).report();
+        let fetches = |bodies: bool| -> Vec<_> {
+            unstored
+                .iter()
+                .enumerate()
+                .filter(|(_, file)| is_body(file) == bodies)
+                .map(|(place, file)| {
+                    self.fetch_file(file, move |progress: DownloadProgress| {
+                        lock(together).arrived(place, progress.received);
+                    })
+                })
+                .collect()
+        };
+        let bodies = futures_util::stream::iter(fetches(true)).buffer_unordered(BODY_CONCURRENCY);
+        let others = futures_util::stream::iter(fetches(false)).buffer_unordered(PAGE_CONCURRENCY);
+        futures_util::stream::select(bodies, others)
+            .try_for_each(|()| std::future::ready(Ok(())))
+            .await
+    }
+
+    /// fetch a file into the store, a body streamed into it
+    async fn fetch_file(
+        &self,
+        file: &ItemFile,
+        mut on_progress: impl FnMut(DownloadProgress),
+    ) -> Result<(), FileError<P::Error>> {
+        if is_body(file) {
             self.client
                 .raw()
                 .download_with_progress(file, on_progress)
@@ -1025,7 +1138,10 @@ impl<P: Platform> Library<P> {
         } else {
             let bytes = self.client.raw().blob(file).await?;
             self.keep_new(file.hash, bytes).await?;
-            on_progress(whole);
+            on_progress(DownloadProgress {
+                received: file.size,
+                size: file.size,
+            });
         }
         Ok(())
     }

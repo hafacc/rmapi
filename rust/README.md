@@ -87,6 +87,8 @@ A page's `open` returns a copy to draw and type on, and `close` merges the copy 
 library.
 A template's `definition` reads its `.template` as a `files::Template`, which a sync stores
 so it reads offline, and `put_definition` queues the edits made with its setters.
+`store_files` on an item fetches every file of it the store lacks, and
+`Library::unstored_files` lists what is left to fetch for the whole account.
 
 The library saves itself through the platform's state store, but only when asked: a sync
 saves before it sends and after it lands, and now and then replaces the saved records with a

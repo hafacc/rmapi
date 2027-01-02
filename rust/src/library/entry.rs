@@ -835,14 +835,55 @@ macro_rules! item_methods {
                 &self,
             ) -> Result<(), super::FileError<<R::Platform as crate::platform::Platform>::Error>>
             {
-                for file in self.files() {
-                    file.store().await?;
-                }
-                Ok(())
+                self.store_files_with_progress(|_| {}).await
             }
 
-            /// the size in bytes of the files the account lists for it, its body among them,
-            /// that the store holds; [`EntryFile::is_stored`] tells them apart
+            /// [`store_files`](Self::store_files), giving `on_progress` each
+            /// [`DownloadProgress`](crate::DownloadProgress) as they arrive, in bytes over
+            /// all the files the store did not hold: at the start, and as a body arrives or
+            /// another file is stored
+            ///
+            /// It fetches several files at once, in no order. Dropping the future stops the
+            /// downloads where they are, and leaves stored the files already whole.
+            ///
+            /// # Errors
+            /// As for [`store_files`](Self::store_files).
+            pub async fn store_files_with_progress(
+                &self,
+                on_progress: impl FnMut(crate::DownloadProgress),
+            ) -> Result<(), super::FileError<<R::Platform as crate::platform::Platform>::Error>>
+            {
+                let held = self.held();
+                held.library
+                    .library()
+                    .store_files(held.id, held.item.files(), on_progress)
+                    .await
+            }
+
+            /// each file the account lists for it that the store does not hold, which
+            /// [`store_files`](Self::store_files) would fetch
+            ///
+            /// A synced library shows its name, place, tags and settings offline without its
+            /// `.metadata` and `.content` in the store, so those are listed until they are
+            /// stored; [`EntryFile::bytes`] and an archive read their bytes.
+            ///
+            /// # Errors
+            /// As for [`local_size_bytes`](Self::local_size_bytes).
+            pub async fn unstored_files(
+                &self,
+            ) -> Result<
+                impl ExactSizeIterator<Item = EntryFile<'_, R>>,
+                super::FileError<<R::Platform as crate::platform::Platform>::Error>,
+            > {
+                let held = self.held();
+                let library = held.library.library();
+                let unstored = library.unstored(held.id, held.item.files()).await?;
+                Ok(unstored.into_iter().map(|file| EntryFile::of(held, file)))
+            }
+
+            /// the size in bytes of the files the account listed for it as it was handed out,
+            /// its body among them, that the store holds;
+            /// [`unstored_files`](Self::unstored_files) lists the rest
             ///
             /// # Errors
             /// [`FileError::NotHeld`](super::FileError::NotHeld) if it was purged, and
@@ -853,7 +894,10 @@ macro_rules! item_methods {
             ) -> Result<u64, super::FileError<<R::Platform as crate::platform::Platform>::Error>>
             {
                 let held = self.held();
-                held.library.library().local_size_bytes(held.id).await
+                held.library
+                    .library()
+                    .local_size_bytes(held.id, held.item.files())
+                    .await
             }
         }
     };
