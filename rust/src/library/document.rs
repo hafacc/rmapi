@@ -5,7 +5,10 @@ use super::saved;
 use super::stamp::Stamp;
 use crate::crdt::AuthorError;
 use crate::entities::{FileHash, ItemId, PageId};
-use crate::files::edit::{DocumentEditError, LegacyOp, PageSlot, PagesEdit, Refused, edit_pages};
+use crate::files::edit::{
+    DocumentEditError, LegacyOp, PageCopy, PageSlot, PagesEdit, Refused, copy_document_pages,
+    copy_page_tags, edit_pages, listed_ids,
+};
 use crate::files::merge::{AnyContentMergeError, ContentMergeError};
 use crate::files::page::blocks::BlocksPage;
 use crate::files::page::{EditOp, MergeError, Page, ReadError, ResolveError};
@@ -270,6 +273,7 @@ pub(crate) enum ContentOp {
     RemovePageTag { page: PageId, name: String },
     SetPages { pages: Vec<PageId> },
     SetPageCount { count: u32, minted: Vec<PageId> },
+    CopyPages { pages: Vec<PageCopy>, at: PageSlot },
 }
 
 /// a [`ContentField`] as an edit log holds it
@@ -405,6 +409,10 @@ impl ContentOp {
                 count: *count,
                 minted: minted.clone(),
             }),
+            Self::CopyPages { pages, at } => Some(LegacyOp::Copy {
+                copies: pages.clone(),
+                at: *at,
+            }),
             Self::SetField(_)
             | Self::AddTag { .. }
             | Self::RemoveTag { .. }
@@ -451,6 +459,7 @@ impl ContentOp {
                         && fields == *document.fields()
                 })
             }
+            Self::CopyPages { pages, .. } => pages.is_empty(),
             Self::AddPage { .. } | Self::SetField(_) => false,
         }
     }
@@ -629,6 +638,20 @@ pub(crate) fn apply_content(
             remove_page_tag(page_tags(content, *page)?, *page, name);
             Ok(())
         }
+        ContentOp::CopyPages { pages, at } => match content {
+            Content::Document(document) => {
+                let fields = document.fields_mut();
+                // an id the library minted already listed is a damaged copy
+                let listed = listed_ids(fields);
+                if pages.iter().any(|copy| listed.contains(&copy.page)) {
+                    return Err(Refused::Malformed);
+                }
+                copy_document_pages(fields, uuid, pages, *at).map_err(Refused::Document)?;
+                copy_page_tags(&mut fields.page_tags, pages, millis);
+                Ok(())
+            }
+            _ => Err(Refused::Malformed),
+        },
     }
 }
 

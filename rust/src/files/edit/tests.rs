@@ -1,5 +1,9 @@
-use super::{ContentEditError, DocumentEditError, PageSlot, PagesEdit, edit_document_pages};
-use crate::entities::PageId;
+use super::{
+    ContentEditError, CopyRefused, CopySource, DocumentEditError, LegacyOp, PageCopy, PagePosition,
+    PageSlot, PagesEdit, add_document_page, copy_document_pages, edit_document_pages,
+    rebase_legacy,
+};
+use crate::entities::{ItemId, PageId};
 use crate::files::merge::{Edited, merge_content};
 use crate::files::{Content, DocumentFields};
 use crate::test_support::register;
@@ -472,4 +476,222 @@ fn a_page_add_refused_partway_through_its_tied_run_leaves_the_content_as_it_was(
         ))
     );
     assert_eq!(content.to_json(), before);
+}
+
+/// the document the copied pages are of
+fn source_id() -> ItemId {
+    crate::fake::id("source")
+}
+
+/// copies of `pages` of `source`, each as a new page named for it with a `c` before
+fn copies_of(source: &mut Content, pages: &[&str]) -> Vec<PageCopy> {
+    pages
+        .iter()
+        .map(|page| {
+            let new = PageId::named(&format!("c{page}"));
+            CopySource::new(source_id(), document(source))
+                .copy(PageId::named(page), new)
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn copies_go_in_order_where_asked_and_a_refused_copy_changes_nothing() {
+    let mut source = notebook(2);
+    let copies = copies_of(&mut source, &["p0", "p1"]);
+    let mut target = notebook(2);
+    let fields = document(&mut target);
+    copy_document_pages(fields, OURS, &copies, PageSlot::After(PageId::named("p0"))).unwrap();
+    assert_eq!(
+        shown(&target),
+        ["p0", "cp0", "cp1", "p1"].map(PageId::named)
+    );
+    assert_eq!(document(&mut target).page_count, 4);
+
+    let mut unchanged = notebook(2);
+    let before = unchanged.clone();
+    let missing = PageSlot::After(PageId::named("p9"));
+    let refused = copy_document_pages(document(&mut unchanged), OURS, &copies, missing);
+    assert_eq!(
+        refused,
+        Err(DocumentEditError::PageNotFound(PageId::named("p9")))
+    );
+    assert_eq!(unchanged, before);
+}
+
+#[test]
+fn a_page_shown_from_the_file_is_refused_and_a_page_of_its_own_is_not() {
+    let mut pdf = Content::from_json(&json!({
+        "fileType": "pdf",
+        "pages": [PageId::named("shown"), PageId::named("own")],
+        "redirectionPageMap": [0, -1],
+    }));
+    let fields = document(&mut pdf);
+    assert_eq!(
+        CopySource::new(source_id(), fields).copy(PageId::named("shown"), PageId::named("new")),
+        Err(CopyRefused::FileBacked {
+            id: source_id(),
+            page: Some(PageId::named("shown")),
+            index: 0
+        })
+    );
+    let own = CopySource::new(source_id(), fields)
+        .copy(PageId::named("own"), PageId::named("new"))
+        .unwrap();
+    assert_eq!(own.entry, None);
+    assert_eq!(
+        CopySource::new(source_id(), fields).copy(PageId::named("gone"), PageId::named("new")),
+        Err(CopyRefused::PageNotFound {
+            id: source_id(),
+            page: PageId::named("gone")
+        })
+    );
+}
+
+#[test]
+fn a_redirection_map_that_does_not_match_the_pages_is_not_read() {
+    let longer = |kind: &str| {
+        Content::from_json(&json!({
+            "fileType": kind,
+            "pages": [PageId::named("first"), PageId::named("second")],
+            "redirectionPageMap": [-1, -1, 0],
+        }))
+    };
+    let mut pdf = longer("pdf");
+    assert_eq!(
+        CopySource::new(source_id(), document(&mut pdf))
+            .copy(PageId::named("first"), PageId::named("new")),
+        Err(CopyRefused::FileBacked {
+            id: source_id(),
+            page: Some(PageId::named("first")),
+            index: 0
+        }),
+        "a pdf's pages show its file"
+    );
+    let mut notebook = longer("notebook");
+    assert!(
+        CopySource::new(source_id(), document(&mut notebook))
+            .copy(PageId::named("first"), PageId::named("new"))
+            .is_ok(),
+        "a notebook's pages are its own"
+    );
+}
+
+#[test]
+fn a_copy_into_a_pages_list_shows_no_page_of_the_file() {
+    let mut source = notebook(1);
+    let copies = copies_of(&mut source, &["p0"]);
+    let mut epub = Content::from_json(&json!({
+        "fileType": "epub",
+        "pageCount": 2,
+        "pages": [PageId::named("e0"), PageId::named("e1")],
+        "redirectionPageMap": [0, 1],
+    }));
+    let fields = document(&mut epub);
+    let stamped = copy_document_pages(fields, OURS, &copies, PageSlot::Start).unwrap();
+    assert!(!stamped);
+    assert_eq!(fields.redirection_page_map, Some(vec![-1, 0, 1]));
+    assert_eq!(fields.page_count, 3);
+}
+
+#[test]
+fn a_copy_of_a_page_with_no_template_is_blank_and_its_other_writes_are_restamped() {
+    let mut source = notebook(1);
+    let entry = &mut document(&mut source).page_list.as_mut().unwrap().pages[0];
+    entry.template = None;
+    entry
+        .extra
+        .insert("zoomed".to_owned(), register("1:7", &json!(true)));
+    let copies = copies_of(&mut source, &["p0"]);
+    let mut target = notebook(1);
+    copy_document_pages(document(&mut target), OURS, &copies, PageSlot::End).unwrap();
+    let list = document(&mut target).page_list.clone().unwrap();
+    let copy = list
+        .pages
+        .iter()
+        .find(|page| page.id == PageId::named("cp0"))
+        .unwrap();
+    assert_eq!(copy.template.as_ref().unwrap().value, "Blank");
+    assert_eq!(
+        copy.extra["zoomed"]["timestamp"],
+        json!(copy.idx.timestamp.to_string())
+    );
+    assert_eq!(copy.idx.timestamp.author, u64::try_from(OURS_SLOT).unwrap());
+}
+
+#[test]
+fn a_copy_into_a_pages_list_made_again_in_cpages_keeps_its_source_s_template() {
+    let mut source = notebook(1);
+    let entry = &mut document(&mut source).page_list.as_mut().unwrap().pages[0];
+    entry.template.as_mut().unwrap().value = "P Grid small".to_owned();
+    let copies = copies_of(&mut source, &["p0"]);
+    let mut ours = Content::from_json(&json!({
+        "fileType": "notebook",
+        "pageCount": 1,
+        "pages": [PageId::named("p0")],
+    }));
+    copy_document_pages(document(&mut ours), OURS, &copies, PageSlot::End).unwrap();
+    let mut theirs = notebook(1);
+    let mut merged = theirs.clone();
+    let op = LegacyOp::Copy {
+        copies,
+        at: PageSlot::End,
+    };
+
+    let in_page_list = rebase_legacy(
+        None,
+        (&*document(&mut ours), &*document(&mut theirs)),
+        document(&mut merged),
+        [&op],
+        OURS,
+    );
+    assert!(in_page_list);
+    assert_eq!(shown(&merged), ["p0", "cp0"].map(PageId::named));
+    let list = document(&mut merged).page_list.clone().unwrap();
+    let copy = list
+        .pages
+        .iter()
+        .find(|page| page.id == PageId::named("cp0"))
+        .unwrap();
+    assert_eq!(copy.template.as_ref().unwrap().value, "P Grid small");
+}
+
+#[test]
+fn a_page_a_landed_edit_added_is_not_listed_again_in_cpages() {
+    let mut source = notebook(1);
+    let copies = copies_of(&mut source, &["p0"]);
+    let listed = json!({
+        "fileType": "notebook",
+        "pageCount": 1,
+        "pages": [PageId::named("p0")],
+    });
+    let mut ours = Content::from_json(&listed);
+    let added = PageId::named("added");
+    let ops = [
+        LegacyOp::Edit(PagesEdit::Add(added, PageSlot::End)),
+        LegacyOp::Copy {
+            copies,
+            at: PageSlot::End,
+        },
+    ];
+    for op in &ops {
+        op.apply(document(&mut ours)).unwrap();
+    }
+    // the edits landed, and then the tablet moved the document to cPages
+    let mut theirs = notebook(1);
+    let pages = [added, PageId::named("cp0")];
+    for page in pages {
+        add_document_page(document(&mut theirs), TABLET, page, PagePosition::End).unwrap();
+    }
+    let before = shown(&theirs);
+    let mut merged = theirs.clone();
+    rebase_legacy(
+        None,
+        (&*document(&mut ours), &*document(&mut theirs)),
+        document(&mut merged),
+        &ops,
+        OURS,
+    );
+    assert_eq!(shown(&merged), before);
 }

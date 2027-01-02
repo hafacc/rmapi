@@ -9,9 +9,9 @@ use crate::error::{
     AlreadyOpen, Error, account_error, kind_name, write_no_pages, write_not_in_trash,
     write_parent_in_trash, write_parent_inside_item, write_purge_not_in_trash,
 };
-use crate::files::ContentEditError;
 #[cfg(feature = "template")]
 use crate::files::template::LayoutError;
+use crate::files::{ContentEditError, CopyRefused, DocumentEditError};
 use std::error::Error as StdError;
 use std::fmt::{self, Display, Formatter};
 
@@ -41,6 +41,7 @@ macro_rules! store_error {
 
 store_error!(
     ContentError,
+    CopyPagesError,
     PageError,
     OpenPageError,
     DefinitionError,
@@ -471,7 +472,7 @@ macro_rules! failures {
 failures!(fetch SyncError, FetchError, FileError, BodyError, StoreBodyError, PageError, OpenPageError, DefinitionError);
 failures!(read ContentError, PageError, OpenPageError);
 failures!(copy ContentError, PageError, OpenPageError, DefinitionError, ConflictError);
-failures!(not_held ContentError, PageError, OpenPageError, DefinitionError);
+failures!(not_held ContentError, CopyPagesError, PageError, OpenPageError, DefinitionError);
 
 /// why a library call on a document's or folder's `.content` failed
 ///
@@ -661,6 +662,111 @@ impl<T: StdError + 'static> StdError for OpenPageError<T> {
             | Self::PageNotFound { .. }
             | Self::NoPageIds(_)
             | Self::AlreadyOpen(_) => None,
+        }
+    }
+}
+
+/// why a [`Document::copy_pages`](super::Document::copy_pages) or
+/// [`DocumentPage::copy_pages_after`](super::DocumentPage::copy_pages_after) failed
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CopyPagesError<T> {
+    /// a call of the library's client failed, fetching a page to copy
+    Account(Error<T>),
+    /// the platform's store could not be read or written
+    Store(T),
+    /// the library does not hold a document
+    NotHeld(ItemId),
+    /// the `.content` the account holds for a document is missing or not a document's
+    WrongContent {
+        /// the item
+        id: ItemId,
+        /// the item's kind
+        kind: ItemKind,
+    },
+    /// a page to copy is not a version 6 page, the only version a library writes
+    NotVersion6 {
+        /// the page's document
+        id: ItemId,
+        /// the page
+        page: PageId,
+    },
+    /// the library's own copy of a document's `.content` or page, or the edits to it, could
+    /// not be read
+    LocalCopy {
+        /// the document
+        id: ItemId,
+        /// what is wrong with it
+        error: CopyError,
+    },
+    /// the pages could not be copied
+    Refused(CopyRefused),
+}
+
+account_error!(library CopyPagesError);
+
+impl<T: Display> Display for CopyPagesError<T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Account(error) => Display::fmt(error, formatter),
+            Self::Store(_) => write_store(formatter),
+            Self::NotHeld(id) => Display::fmt(&NotHeld(*id), formatter),
+            Self::WrongContent { id, kind } => write_wrong_content(formatter, *id, *kind),
+            Self::NotVersion6 { id, page } => write!(
+                formatter,
+                "page {page} of document {id} is not a version 6 page, so it cannot be copied"
+            ),
+            Self::LocalCopy { id, error } => write!(formatter, "document {id}: {error}"),
+            Self::Refused(error) => Display::fmt(error, formatter),
+        }
+    }
+}
+
+impl<T: StdError + 'static> StdError for CopyPagesError<T> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Account(error) => error.source(),
+            Self::Store(error) => Some(error),
+            Self::LocalCopy { error, .. } => error.source(),
+            Self::Refused(error) => Some(error),
+            Self::NotHeld(_) | Self::WrongContent { .. } | Self::NotVersion6 { .. } => None,
+        }
+    }
+}
+
+impl<T> From<CopyRefused> for CopyPagesError<T> {
+    fn from(error: CopyRefused) -> Self {
+        Self::Refused(error)
+    }
+}
+
+impl<T> CopyPagesError<T> {
+    /// `error`, met on the `.content` of the document `id`
+    pub(crate) fn of_content(id: ItemId, error: ContentError<T>) -> Self {
+        let refused = |error| Self::Refused(CopyRefused::Target { id, error });
+        match error {
+            ContentError::Store(error) => Self::Store(error),
+            ContentError::NotHeld(id) => Self::NotHeld(id),
+            ContentError::WrongContent { id, kind } => Self::WrongContent { id, kind },
+            ContentError::PageNotFound { page, .. } | ContentError::OtherDocument(page) => {
+                refused(DocumentEditError::PageNotFound(page))
+            }
+            ContentError::Copy(error) => Self::LocalCopy { id, error },
+            ContentError::Edit(error) => refused(DocumentEditError::PageList(error)),
+        }
+    }
+
+    /// `error`, met reading a page of the document `id`
+    pub(crate) fn of_page(id: ItemId, error: PageError<T>) -> Self {
+        match error {
+            PageError::Account(error) => Self::Account(error),
+            PageError::Store(error) => Self::Store(error),
+            PageError::NotHeld(id) => Self::NotHeld(id),
+            PageError::WrongContent { id, kind } => Self::WrongContent { id, kind },
+            PageError::PageNotFound { id, page } => {
+                Self::Refused(CopyRefused::PageNotFound { id, page })
+            }
+            PageError::Copy(error) => Self::LocalCopy { id, error },
         }
     }
 }

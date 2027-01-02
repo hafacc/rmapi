@@ -1,21 +1,27 @@
 //! the [`DocumentPage`] a document hands out, and where a page goes
 
 use super::{Document, EntryFile};
-use crate::entities::{BodyKind, DocumentKind, ItemKind, PageId};
+use crate::entities::{BodyKind, DocumentKind, ItemId, ItemKind, PageId};
 #[cfg(feature = "template")]
 use crate::files::FileRole;
 use crate::files::edit::PageSlot as Slot;
+use crate::files::edit::{CopySource, PageCopy, listed_ids};
 use crate::files::page::{DeviceModel, Page};
 #[cfg(feature = "template")]
 use crate::files::template::PageTemplate;
 use crate::files::{
-    Content, ContentEditError, DocumentContent, FileName, PageHighlights, PagePosition,
+    Content, ContentEditError, CopyRefused, DocumentContent, FileName, PageHighlights, PagePosition,
 };
+use crate::library::pass::PAGE_CONCURRENCY;
 use crate::library::tree::Tree;
 use crate::library::{
-    ContentError, ContentResult, LibraryRef, NotHeld, OpenPage, OpenPageError, OpenResult,
-    PageError, PageHighlight, PageResult, SharedContent,
+    ContentError, ContentResult, CopyPagesError, CopyPagesResult, LibraryRef, NotHeld, OpenPage,
+    OpenPageError, OpenResult, PageError, PageHighlight, PageResult, SharedContent,
 };
+use bytes::Bytes;
+use futures_util::{StreamExt as _, TryStreamExt as _};
+use std::borrow::Borrow;
+use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::sync::Arc;
 
@@ -230,6 +236,19 @@ impl<R: LibraryRef> DocumentPage<R> {
             .ok()
             .and_then(|data| data.templates().nth(index).and_then(PageTemplate::parse)))
     }
+
+    /// the `.rm` bytes of the page to copy, whose id is `page` and which its document lists,
+    /// with its edits not yet sent, or `None` for one never drawn on
+    async fn ink(&self, page: PageId) -> CopyPagesResult<Option<Bytes>, R::Platform> {
+        let id = self.document.id();
+        let library = self.document.held.library.library();
+        let read = library.page(id, page).await;
+        match read.map_err(|error| CopyPagesError::of_page(id, error))? {
+            Some(read) if read.legacy().is_some() => Err(CopyPagesError::NotVersion6 { id, page }),
+            Some(page) => Ok(Some(page.to_bytes().into())),
+            None => Ok(None),
+        }
+    }
 }
 
 impl<R: LibraryRef + Clone> DocumentPage<R> {
@@ -347,6 +366,25 @@ impl<R: LibraryRef + Clone> DocumentPage<R> {
     pub async fn add_page_after(&self) -> ContentResult<Self, R::Platform> {
         let page = self.listed()?;
         self.document.add_page_at(Slot::After(page)).await
+    }
+
+    /// copy `pages`, pages of this document or of others, right after this page, in that
+    /// order, and return the copies
+    ///
+    /// A later page with the same `idx` as this one moves too, so it comes after the copies.
+    ///
+    /// # Errors
+    /// As for [`Document::copy_pages`], and
+    /// [`CopyRefused::Target`](crate::files::CopyRefused::Target) with
+    /// [`ContentEditError::NoPageList`] if this page has no id.
+    pub async fn copy_pages_after<S: LibraryRef<Platform = R::Platform>>(
+        &self,
+        pages: impl IntoIterator<Item = impl Borrow<DocumentPage<S>>>,
+    ) -> CopyPagesResult<std::vec::IntoIter<Self>, R::Platform> {
+        let after = self
+            .listed()
+            .map_err(|error| CopyPagesError::of_content(self.document.id(), error))?;
+        self.document.copy_pages_at(pages, Slot::After(after)).await
     }
 
     /// open the page for writing, where an undrawn page starts as a tablet of `model` writes it
@@ -518,6 +556,134 @@ impl<R: LibraryRef + Clone> Document<R> {
         position: PagePosition,
     ) -> ContentResult<DocumentPage<R>, R::Platform> {
         self.add_page_at(position.into()).await
+    }
+
+    /// copy `pages`, pages of this document or of others, to an end of this document, in
+    /// that order, and return the copies
+    ///
+    /// Each copy gets a new id, its source's `.rm` file with the edits not yet sent, its tags,
+    /// and, where both documents have `cPages`, its settings there, among them its template.
+    /// The copies show in the library at once, and the next sync sends their `.rm` files with
+    /// the `.content` that lists them, in one root write; they are saved together too. The
+    /// sources are left as they are; a cut is the copy followed by [`DocumentPage::delete`] on
+    /// each source. A page of this document copies as one of another, though within one document
+    /// [`DocumentPage::move_to`] moves a page as it is. The pages may be handed out by another
+    /// handle of the library, or by another library.
+    ///
+    /// Edits made in an [`OpenPage`] of a source are left out, flushed or not, until it is
+    /// [closed](OpenPage::close) or dropped, so close it first.
+    ///
+    /// # Errors
+    /// [`CopyPagesError::Refused`] with
+    /// [`CopyRefused::PageNotFound`](crate::files::CopyRefused::PageNotFound) if its
+    /// document no longer lists a page,
+    /// [`CopyRefused::FileBacked`](crate::files::CopyRefused::FileBacked) for a page that
+    /// shows a page of its document's PDF or EPUB, which the tablet does not copy either, and
+    /// [`CopyRefused::Target`](crate::files::CopyRefused::Target) if this document's page
+    /// list cannot be edited, [`CopyPagesError::NotVersion6`] for a page of an older version,
+    /// [`CopyPagesError::LocalCopy`] if a page, a `.content` or the edits to them cannot be
+    /// read, and [`CopyPagesError::Store`] or
+    /// [`CopyPagesError::Account`] if a page could not be fetched or stored. Nothing is
+    /// copied then, nor when the call is dropped.
+    pub async fn copy_pages<S: LibraryRef<Platform = R::Platform>>(
+        &self,
+        pages: impl IntoIterator<Item = impl Borrow<DocumentPage<S>>>,
+        position: PagePosition,
+    ) -> CopyPagesResult<std::vec::IntoIter<DocumentPage<R>>, R::Platform> {
+        self.copy_pages_at(pages, position.into()).await
+    }
+
+    async fn copy_pages_at<S: LibraryRef<Platform = R::Platform>>(
+        &self,
+        pages: impl IntoIterator<Item = impl Borrow<DocumentPage<S>>>,
+        slot: Slot,
+    ) -> CopyPagesResult<std::vec::IntoIter<DocumentPage<R>>, R::Platform> {
+        let pages: Vec<_> = pages.into_iter().collect();
+        let id = self.id();
+        let target = self
+            .content()
+            .await
+            .map_err(|error| CopyPagesError::of_content(id, error))?;
+        // each document's `.content` is read once, by the library's address, as two libraries
+        // may hold one document
+        let mut contents = Vec::new();
+        let mut places: HashMap<(usize, ItemId), usize> = HashMap::new();
+        let mut resolved = Vec::with_capacity(pages.len());
+        for page in &pages {
+            let page: &DocumentPage<S> = page.borrow();
+            let from = page.document.id();
+            let library = std::ptr::from_ref(page.document.held.library.library()).addr();
+            let place = if let Some(place) = places.get(&(library, from)) {
+                *place
+            } else {
+                let content = page.document.content().await;
+                contents.push((
+                    from,
+                    content.map_err(|error| CopyPagesError::of_content(from, error))?,
+                ));
+                let place = contents.len().saturating_sub(1);
+                places.insert((library, from), place);
+                place
+            };
+            resolved.push((page, place));
+        }
+        let sources: Vec<CopySource<'_>> = contents
+            .iter()
+            .map(|(from, content)| CopySource::new(*from, content.fields()))
+            .collect();
+        let mut taken = listed_ids(target.fields());
+        let mut ids: Vec<PageId> = Vec::with_capacity(pages.len());
+        let mut copies: Vec<PageCopy> = Vec::with_capacity(pages.len());
+        let mut reads = Vec::with_capacity(pages.len());
+        for (page, place) in resolved {
+            let Some(source) = sources.get(place) else {
+                continue;
+            };
+            // only a PDF or EPUB hands out pages with no id
+            let original = page.id.ok_or_else(|| CopyRefused::FileBacked {
+                id: page.document.id(),
+                page: None,
+                index: page.index,
+            })?;
+            let new = loop {
+                let minted = PageId::mint();
+                if taken.insert(minted) {
+                    break minted;
+                }
+            };
+            copies.push(source.copy(original, new)?);
+            ids.push(new);
+            reads.push(page.ink(original));
+        }
+        let library = self.held.library.library();
+        // refused before a page is fetched
+        library
+            .check_copies(target.fields(), &copies, slot)
+            .map_err(|error| CopyRefused::Target { id, error })?;
+        let inks: Vec<Option<Bytes>> = futures_util::stream::iter(reads)
+            .buffered(PAGE_CONCURRENCY)
+            .try_collect()
+            .await?;
+        let copies = copies.into_iter().zip(inks).collect();
+        let tree = library.copy_pages(id, copies, slot).await?;
+        let document = self
+            .refreshed(tree)
+            .map_err(|NotHeld(id)| CopyPagesError::NotHeld(id))?;
+        let content = document.held.shown_content().and_then(Content::as_document);
+        let shown: HashMap<PageId, u32> = content
+            .into_iter()
+            .flat_map(DocumentContent::page_order)
+            .zip(0..)
+            .collect();
+        let copies: Vec<_> = ids
+            .into_iter()
+            .map(|id| DocumentPage {
+                document: document.clone(),
+                id: Some(id),
+                index: shown.get(&id).copied().unwrap_or(0),
+            })
+            .collect();
+        Ok(copies.into_iter())
     }
 
     async fn add_page_at(&self, slot: Slot) -> ContentResult<DocumentPage<R>, R::Platform> {

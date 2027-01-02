@@ -742,6 +742,14 @@ fn native_handles_errors_and_futures_are_send() {
         let page = document.page(PageId::named("page")).await.ok()??;
         page.open(crate::files::page::DeviceModel::Rm110).await.ok()
     });
+    assert_send(&async {
+        let document = library.document(item.id())?;
+        let pages: Vec<_> = document.pages().await.ok()?.collect();
+        let copies = document
+            .copy_pages(pages, crate::files::PagePosition::End)
+            .await;
+        copies.ok()
+    });
     assert_send(&library.prune_store());
 }
 

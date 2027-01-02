@@ -58,7 +58,7 @@ pub use codes::{Color, UnknownCode};
 pub(crate) use content::TemplateChange;
 pub use content::{DocumentContent, FolderContent, PageIdSeed, Template, TemplateContent};
 #[cfg(feature = "client")]
-pub use edit::{ContentEditError, DocumentEditError, PageNotFound, PagePosition};
+pub use edit::{ContentEditError, CopyRefused, DocumentEditError, PageNotFound, PagePosition};
 pub use field::{ContentField, CoverPage, CustomZoom, Zoom};
 #[cfg(feature = "page")]
 pub(crate) use merge::Edited;

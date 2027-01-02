@@ -421,6 +421,7 @@ async fn edits_whose_last_merged_copy_the_store_lost_are_kept_rather_than_failin
     assert_eq!(library.kept_conflicts().len(), 1);
 }
 
+mod copies;
 mod objects;
 mod open;
 mod pages;

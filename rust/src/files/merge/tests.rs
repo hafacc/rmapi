@@ -1,8 +1,8 @@
-#[cfg(feature = "client")]
-use super::idx_between;
 use super::{
     AnyContentMergeError, ContentMergeError, Edited, merge_content, merge_page_lists, merge_three,
 };
+#[cfg(feature = "client")]
+use super::{idx_between, idx_run};
 use crate::crdt::AuthorError;
 use crate::entities::PageId;
 use crate::files::{Content, CrdtStamp, PageList};
@@ -671,4 +671,42 @@ fn merges_against_a_base_whose_fields_are_null() {
     let document = merged.content.as_document().unwrap();
     assert_eq!(document.margins(), Some(50));
     assert_eq!(document.line_height(), Some(150));
+}
+
+#[cfg(feature = "client")]
+proptest! {
+    /// a run fits in order between its neighbors wherever placing one after another does
+    #[test]
+    fn mints_a_run_in_order_wherever_one_at_a_time_fits(
+        first in "[a-c]{1,6}",
+        second in "[a-c]{1,6}",
+        count in 1usize..40,
+    ) {
+        let (low, high) = if first <= second { (first, second) } else { (second, first) };
+        let (low, high) = (low.as_str(), high.as_str());
+        for (left, right) in [(None, Some(low)), (Some(low), Some(high)), (Some(low), None)] {
+            let mut previous = left.map(str::to_owned);
+            let one_at_a_time = (0..count).all(|_| {
+                previous = idx_between(previous.as_deref(), right);
+                previous.is_some()
+            });
+            let run = idx_run(left, right, count);
+            prop_assert!(run.is_some() || !one_at_a_time, "{left:?} {right:?}");
+            let Some(run) = run else { continue };
+            prop_assert_eq!(run.len(), count);
+            prop_assert!(run.is_sorted_by(|before, after| before < after), "{run:?}");
+            prop_assert!(left.is_none_or(|left| left < run[0].as_str()), "{left:?} {run:?}");
+            prop_assert!(right.is_none_or(|right| run[count - 1].as_str() < right), "{run:?}");
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+#[test]
+fn a_long_run_before_a_page_stays_short() {
+    for (left, right) in [(None, "ba"), (Some("ba"), "bb"), (Some("b"), "baaab")] {
+        let run = idx_run(left, Some(right), 2000).unwrap();
+        let longest = run.iter().map(String::len).max().unwrap();
+        assert!(longest <= right.len() + 5, "{right}: {longest}");
+    }
 }

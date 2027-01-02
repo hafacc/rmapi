@@ -100,6 +100,20 @@ async fn push_all(
 }
 
 #[rustfmt::skip]
+async fn copy_pages(
+    api: Client<NativePlatform>,
+    from: DocumentRef,
+    to: DocumentRef,
+    page_id: PageId,
+) -> Outcome {
+    let source = api.content(from).await?;
+    let mut target = api.content(to).await?;
+    let mut copies = target.copy_pages(&source, [page_id], PagePosition::End).await?;
+    api.push_all((&mut target, &mut copies), OnConflict::Merge).await?;
+    Ok(())
+}
+
+#[rustfmt::skip]
 async fn raw(api: Client<NativePlatform>, page_id: PageId) -> Outcome {
     let raw = api.raw();
     let root = raw.root().await?;

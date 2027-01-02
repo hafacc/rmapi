@@ -175,6 +175,9 @@ pub struct Tracked<F: Held> {
     pub(crate) item: ItemRef,
     pub(crate) file: F,
     pub(crate) read: F::Read,
+    /// the pages copied into a document's `.content` since its last push that have a `.rm`
+    /// file, which a push of it writes too
+    pub(crate) copied: Vec<PageId>,
 }
 
 impl<F: Held> Tracked<F> {
@@ -219,6 +222,9 @@ impl<F: Held> Tracked<F> {
     fn written(&mut self, written: &Written<'_>) {
         self.file.written(&mut self.read, written);
         self.item = written.item;
+        if written.file.is_some() {
+            self.copied.clear();
+        }
     }
 }
 
@@ -254,7 +260,15 @@ macro_rules! tracked_kinds {
             )*
         }
 
-        impl TrackedRef<'_> {
+        impl<'tracked> TrackedRef<'tracked> {
+            /// the pages copied into a document's `.content` since its last push that have a
+            /// `.rm` file
+            pub(crate) fn copied(self) -> &'tracked [PageId] {
+                match self {
+                    $(Self::$variant(tracked) => &tracked.copied,)*
+                }
+            }
+
             /// the item's reference, as of the read or the last push
             pub(crate) const fn item(self) -> ItemRef {
                 match self {

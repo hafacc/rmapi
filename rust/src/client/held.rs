@@ -1,21 +1,24 @@
 //! an item's file read through a client, held with the client and the item's reference to
 //! push back
 
-use super::Client;
 use super::page::PageClaim;
+use super::{Client, READ_CONCURRENCY};
 use crate::entities::{BodyKind, DocumentRef, ItemRef, PageId, TemplateRef};
 use crate::error::{
-    AdoptError, AllPagesError, AlreadyOpen, OpenPageError, PageCountError, PageError, PullError,
-    PushError,
+    AddError, AdoptError, AllPagesError, AlreadyOpen, CopyPagesError, OpenPageError,
+    PageCountError, PageError, PullError, PushError,
 };
+use crate::files::edit::{CopySource, PageSlot, listed_ids};
 use crate::files::page::{DeviceModel, EditError, Page, PageMut};
 use crate::files::{
-    ContentEditError, FileName, FileRole, Metadata, PageData, PageHighlights, PageMetadata,
-    Template,
+    ContentEditError, CopyRefused, FileName, FileRole, Metadata, PageData, PageHighlights,
+    PageMetadata, PagePosition, Template,
 };
 use crate::kind::{self, Kind};
 use crate::platform::Platform;
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use std::borrow::Borrow;
+use std::collections::HashSet;
 use std::fmt::{self, Debug, Formatter};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
@@ -25,7 +28,7 @@ mod push;
 pub use push::{Batch, BatchFiles};
 pub(crate) mod tracked;
 
-use tracked::{Editable, PageRead, Tracked, TrackedMut};
+use tracked::{Editable, PageRead, Tracked};
 
 /// the result of a read through the platform `P`
 type Result<T, P> = crate::error::Result<T, P>;
@@ -106,7 +109,7 @@ impl<P: Platform, R: Deref<Target = Client<P>>> ClientRef for R {
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// use rmapi::{ClientFiles, OnConflict};
 ///
-/// let mut metadata = (&api).metadata(item).await?;
+/// let mut metadata = api.metadata(item).await?;
 /// metadata.set_starred(true);
 /// let item = metadata.push(OnConflict::Merge).await?;
 /// # Ok(())
@@ -152,9 +155,9 @@ pub type ClientTemplate<R> = ClientFile<R, Template, kind::Template>;
 /// use rmapi::files::page::{At, DeviceModel};
 /// use rmapi::{ClientFiles, OnConflict};
 ///
-/// let mut page = match (&api).page(item, id).await? {
+/// let mut page = match api.page(item, id).await? {
 ///     Some(read) => read,
-///     None => (&api).blank_page(item, id, DeviceModel::Rm110)?,
+///     None => api.blank_page(item, id, DeviceModel::Rm110)?,
 /// };
 /// page.edit()?.drawing_layer()?.add_stroke(At::End, &line)?;
 /// page.push(OnConflict::Merge).await?;
@@ -204,6 +207,7 @@ impl<R: ClientRef, F: HeldFile, K: Kind> ClientFile<R, F, K> {
                 item: item.untyped(),
                 file,
                 read,
+                copied: Vec::new(),
             },
             kind: PhantomData,
             hold,
@@ -306,6 +310,202 @@ impl<R: ClientRef> ClientContent<R, kind::Document> {
     }
 }
 
+impl<R: ClientRef + Clone> ClientContent<R, kind::Document> {
+    /// copy the pages `pages` of `source` to the start or end of this document, in that order,
+    /// and return the copies
+    ///
+    /// Each copy gets a new id, its source's `.rm` file, layer names, tags and `cPages`
+    /// settings, among them its template; [`PageCopies`] says how they land. A version 3 or 5
+    /// page is copied too, which a library refuses. `source` is read as it was read or pulled,
+    /// with its unpushed edits for the settings and tags, and through its own client for the
+    /// `.rm` files and layer names, and is left as it is. To copy within one document, read its
+    /// `.content` twice and copy from one into the other.
+    ///
+    /// A cut from another document is the copy followed by
+    /// [`delete_page`](crate::files::DocumentContent::delete_page) on `source`, pushed in the
+    /// same [`Batch`](crate::Batch) as this and the copies. Within one document,
+    /// [`move_page`](crate::files::DocumentContent::move_page) keeps the page's id and copies
+    /// nothing; to copy and delete there, delete on this `.content`, as a batch refuses two
+    /// copies of one file.
+    ///
+    /// # Errors
+    /// [`CopyPagesError::Account`] if the source's file list, a `.rm` file or a page's layer
+    /// names could not be read or are not what they should be, and [`CopyPagesError::Refused`]
+    /// with
+    /// [`CopyRefused::PageNotFound`] if `source` does not list a page,
+    /// [`CopyRefused::FileBacked`] for a page that shows a page of the source's PDF or
+    /// EPUB, which the tablet does not copy either, and [`CopyRefused::Target`] if this
+    /// document's page list cannot be edited. A copy that fails or is dropped leaves the
+    /// `.content` as it was.
+    pub async fn copy_pages<S: ClientRef<Platform = R::Platform>>(
+        &mut self,
+        source: &ClientContent<S, kind::Document>,
+        pages: impl IntoIterator<Item = impl Borrow<PageId>>,
+        position: PagePosition,
+    ) -> std::result::Result<PageCopies<R>, CopyPagesError<<R::Platform as Platform>::Error>> {
+        self.copy_into(source, pages, position.into()).await
+    }
+
+    /// copy the pages `pages` of `source` right after the page `after` of this document, in
+    /// that order, and return the copies
+    ///
+    /// A later page with the same `idx` as `after` moves too, so it comes after the copies.
+    ///
+    /// # Errors
+    /// As for [`copy_pages`](Self::copy_pages), and [`CopyRefused::Target`] with
+    /// [`DocumentEditError::PageNotFound`](crate::files::DocumentEditError::PageNotFound) if
+    /// this document does not list `after`.
+    pub async fn copy_pages_after<S: ClientRef<Platform = R::Platform>>(
+        &mut self,
+        source: &ClientContent<S, kind::Document>,
+        pages: impl IntoIterator<Item = impl Borrow<PageId>>,
+        after: PageId,
+    ) -> std::result::Result<PageCopies<R>, CopyPagesError<<R::Platform as Platform>::Error>> {
+        self.copy_into(source, pages, PageSlot::After(after)).await
+    }
+
+    async fn copy_into<S: ClientRef<Platform = R::Platform>>(
+        &mut self,
+        source: &ClientContent<S, kind::Document>,
+        pages: impl IntoIterator<Item = impl Borrow<PageId>>,
+        at: PageSlot,
+    ) -> std::result::Result<PageCopies<R>, CopyPagesError<<R::Platform as Platform>::Error>> {
+        let item = self.item();
+        let from = source.item();
+        let pages: Vec<PageId> = pages.into_iter().map(|page| *page.borrow()).collect();
+        let mut copies = Vec::with_capacity(pages.len());
+        let mut claims = Vec::with_capacity(pages.len());
+        let origin = CopySource::new(from.id(), source.fields());
+        let mut taken = listed_ids(self.fields());
+        for page in &pages {
+            let (new, claim) = self.fresh_page(&mut taken);
+            copies.push(origin.copy(*page, new)?);
+            claims.push(claim);
+        }
+        // refused before anything is read, and kept only once every page is
+        let mut edited = self.tracked.file.clone();
+        edited
+            .copy_pages(&copies, at)
+            .map_err(|error| CopyRefused::Target {
+                id: item.id(),
+                error,
+            })?;
+        let reader = source.client.client();
+        let index = reader.raw.item_index(from.untyped()).await?;
+        let read = async |page: PageId| {
+            let ink = match index.get(&FileName::Page(page)) {
+                Some(file) => {
+                    let bytes = reader.raw.blob(file).await?;
+                    Some(super::files::read_page(from, page, &bytes)?)
+                }
+                None => None,
+            };
+            let layers = match index.get(&FileName::PageMetadata(page)) {
+                Some(file) => {
+                    let bytes = reader.raw.blob(file).await?;
+                    Some(<PageMetadata as tracked::Sidecar>::read_file(
+                        file, &bytes, 0,
+                    )?)
+                }
+                None => None,
+            };
+            Ok::<_, crate::Error<<R::Platform as Platform>::Error>>((ink, layers))
+        };
+        let reads: Vec<_> = pages.iter().map(|page| read(*page)).collect();
+        let sources: Vec<_> = futures_util::stream::iter(reads)
+            .buffered(READ_CONCURRENCY)
+            .try_collect()
+            .await?;
+        self.tracked.file = edited;
+        let ids = copies.iter().map(|copy| copy.page).collect();
+        let mut held = Vec::with_capacity(copies.len());
+        let mut page_metadata = Vec::new();
+        for ((copy, claim), (ink, layers)) in copies.iter().zip(claims).zip(sources) {
+            if let Some(ink) = ink {
+                self.tracked.copied.push(copy.page);
+                held.push(held_page(
+                    self.client.clone(),
+                    item,
+                    (copy.page, None),
+                    ink,
+                    claim,
+                ));
+            }
+            if let Some(layers) = layers {
+                let file = layers.copied();
+                page_metadata.push(ClientFile::new(
+                    self.client.clone(),
+                    item,
+                    file,
+                    copy.page,
+                    (),
+                ));
+            }
+        }
+        Ok(PageCopies {
+            ids,
+            pages: held,
+            page_metadata,
+        })
+    }
+
+    /// a new page id not in `taken` that the client holds no copy of, held and added to `taken`
+    fn fresh_page(&self, taken: &mut HashSet<PageId>) -> (PageId, PageClaim) {
+        loop {
+            let page = PageId::mint();
+            if !taken.insert(page) {
+                continue;
+            }
+            if let Ok(claim) = self.client.client().claim_one(self.item().id(), page) {
+                return (page, claim);
+            }
+        }
+    }
+}
+
+/// the copies [`ClientContent::copy_pages`](ClientFile::copy_pages) made: their new ids, a
+/// [`ClientPage`] of each whose source has a `.rm` file, and a [`ClientPageMetadata`] of each
+/// whose source has layer names, as a version 3 or 5 page has
+///
+/// Push it whole beside the `.content` that lists the copies, through
+/// [`Client::push_all`](crate::Client::push_all) or [`Batch::add`](crate::Batch::add), so the
+/// list, the ink and the layer names land in one root write. Pushed without the `.content` it
+/// is refused, as the account does not list the copies yet, and a `.content` pushed without
+/// the `.rm` files of the copies it lists is refused with
+/// [`PushError::CopyNotPushed`], as those copies would show blank.
+///
+/// # Examples
+///
+/// ```no_run
+/// # #[cfg(feature = "native")]
+/// # async fn example(
+/// #     api: rmapi::Client<rmapi::platform::native::NativePlatform>,
+/// #     from: rmapi::DocumentRef,
+/// #     to: rmapi::DocumentRef,
+/// #     page: rmapi::PageId,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// use rmapi::files::PagePosition;
+/// use rmapi::{ClientFiles as _, OnConflict};
+///
+/// let source = api.content(from).await?;
+/// let mut target = api.content(to).await?;
+/// let mut copies = target.copy_pages(&source, [page], PagePosition::End).await?;
+/// api.push_all((&mut target, &mut copies), OnConflict::Merge).await?;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use = "the copies' pages land only when pushed with the `.content`"]
+pub struct PageCopies<R: ClientRef> {
+    /// the copies' new ids, in the order of the pages copied
+    pub ids: Box<[PageId]>,
+    /// the page of each copy whose source has a `.rm` file, such as to draw on before the push
+    pub pages: Vec<ClientPage<R>>,
+    /// the layer names of each copy whose source has them
+    pub page_metadata: Vec<ClientPageMetadata<R>>,
+}
+
 impl<R: ClientRef> ClientPage<R> {
     /// the page's id
     #[must_use]
@@ -370,18 +570,18 @@ impl<R: ClientRef, F: HeldFile + Debug, K: Kind> Debug for ClientFile<R, F, K> {
     }
 }
 
-/// a file a [`Batch`](crate::Batch) takes: a `&mut` to any [`ClientFile`] of a client of the
-/// platform `P`
+/// what a [`Batch`](crate::Batch) takes: a `&mut` to any [`ClientFile`] of a client of the
+/// platform `P`, or to the [`PageCopies`] a copy made
 pub trait BatchFile<'files, P: Platform>: sealed::BatchFile<'files, P> {}
 
 impl<'files, R: ClientRef, F: HeldFile, K: Kind> sealed::BatchFile<'files, R::Platform>
     for &'files mut ClientFile<R, F, K>
 {
-    fn into_parts(self) -> (&'files Client<R::Platform>, TrackedMut<'files>) {
+    fn add_to(self, batch: &mut Batch<'files, R::Platform>) -> std::result::Result<(), AddError> {
         let ClientFile {
             client, tracked, ..
         } = self;
-        (client.client(), F::tracked_mut(tracked))
+        batch.add_file(client.client(), F::tracked_mut(tracked))
     }
 }
 
@@ -389,6 +589,17 @@ impl<'files, R: ClientRef, F: HeldFile, K: Kind> BatchFile<'files, R::Platform>
     for &'files mut ClientFile<R, F, K>
 {
 }
+
+impl<'files, R: ClientRef> sealed::BatchFile<'files, R::Platform> for &'files mut PageCopies<R> {
+    fn add_to(self, batch: &mut Batch<'files, R::Platform>) -> std::result::Result<(), AddError> {
+        batch
+            .extend(self.pages.iter_mut())?
+            .extend(self.page_metadata.iter_mut())?;
+        Ok(())
+    }
+}
+
+impl<'files, R: ClientRef> BatchFile<'files, R::Platform> for &'files mut PageCopies<R> {}
 
 /// the methods that read an item's files to edit and push back, and follow the account's
 /// syncs
@@ -410,7 +621,7 @@ impl<'files, R: ClientRef, F: HeldFile, K: Kind> BatchFile<'files, R::Platform>
 /// use rmapi::{ClientFiles, OnConflict};
 /// use std::sync::Arc;
 ///
-/// let mut content = (&api).content(item).await?;
+/// let mut content = api.content(item).await?;
 /// content.add_tag("read");
 /// content.push(OnConflict::Merge).await?;
 ///
@@ -847,16 +1058,16 @@ where
     reason = "the sealed-trait idiom: a private module in the file of the traits it seals"
 )]
 pub(crate) mod sealed {
-    use super::{Client, Platform, TrackedMut};
+    use super::Platform;
 
-    /// what seals [`BatchFile`](super::BatchFile), and turns a file into what a batch holds
+    /// what seals [`BatchFile`](super::BatchFile), and adds what it is to a batch
     #[expect(
         unnameable_types,
         reason = "sealed: only this crate implements the trait"
     )]
     pub trait BatchFile<'files, P: Platform> {
-        /// the file's client and the file
-        fn into_parts(self) -> (&'files Client<P>, TrackedMut<'files>);
+        /// add every file it holds to `batch`, stopping at the first refused
+        fn add_to(self, batch: &mut super::Batch<'files, P>) -> Result<(), crate::AddError>;
     }
 
     /// what seals [`BatchFiles`](super::BatchFiles), and adds the files to a batch

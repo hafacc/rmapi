@@ -123,9 +123,9 @@ pub use error::DrawingError;
 #[cfg(feature = "archive")]
 pub use error::ExportError;
 pub use error::{
-    BodyError, ConflictError, ContentError, CreateError, DefinitionError, FetchError, FileError,
-    MoveError, NotHeld, OpenPageError, PageError, PurgeError, RestoreError, StoreBodyError,
-    SyncError, UntilSentError,
+    BodyError, ConflictError, ContentError, CopyPagesError, CreateError, DefinitionError,
+    FetchError, FileError, MoveError, NotHeld, OpenPageError, PageError, PurgeError, RestoreError,
+    StoreBodyError, SyncError, UntilSentError,
 };
 use error::{FetchFailure, ReadFailure};
 pub use files::Conflict;
@@ -188,6 +188,9 @@ pub(crate) type FetchResult<T, P> = Result<T, FetchFailure<<P as Platform>::Erro
 
 /// the result of a library call on a `.content` over the platform `P`
 pub(crate) type ContentResult<T, P> = Result<T, ContentError<<P as Platform>::Error>>;
+
+/// the result of a copy of pages through the platform `P`
+pub(crate) type CopyPagesResult<T, P> = Result<T, CopyPagesError<<P as Platform>::Error>>;
 
 /// the result of a sync over the platform `P`
 pub(crate) type SyncResult<T, P> = Result<T, SyncError<<P as Platform>::Error>>;

@@ -89,7 +89,7 @@ Each module has its own errors.
 | `Error`, `ValidationError` | `RawClient` and the `Client` calls that fail only at the account; `ValidationError` is what the account sent | `src/error.rs` |
 | `ItemError`, `MoveError`, `RestoreError`, `MoveManyError`, `CreateDocumentError`, `CreateError` | a `Client` edit of one item, and `put_metadata` and `put_content`, whose `HashChanged` says the item changed since it was read and the caller reads again and `merge`s; `move_to`, `restore` and `restore_into`, `move_many`, `create_document`, and `create_folder` and `create_template`; each holds `Error` as its `Account`, and lists only what its call can return | `src/error.rs` |
 | `PageError`, `OpenPageError`, `AllPagesError`, `PutPageError`, `BodyError` | a `Client` read of a page's files, a read of a page to edit, a read of all of a document's pages to edit, a write of pages' files, and a read of a body | `src/error.rs` |
-| `PushError`, `PullError`, `FileMergeError`, `AddError`, `PushAllError`, `PullAllError`, `PageCountError` | a `ClientFile` push and a `Batch`'s, a pull, whose `Merge` holds the `.content`'s or page's merge error, a file a `Batch` refuses, `push_all`, `pull_all`, and `ClientContent::set_page_count` | `src/error.rs` |
+| `PushError`, `PullError`, `FileMergeError`, `AddError`, `PushAllError`, `PullAllError`, `PageCountError`, `CopyPagesError` | a `ClientFile` push and a `Batch`'s, whose `CopyNotPushed` is a copied page's ink left out, a pull, whose `Merge` holds the `.content`'s or page's merge error, a file a `Batch` refuses, `push_all`, `pull_all`, `ClientContent::set_page_count`, and `ClientContent::copy_pages` | `src/error.rs` |
 | `KindError` | `Client::check_kind` | `src/error.rs` |
 | `ParseIdError`, `ParseHashError` | reading an id or a hash from text | `src/entities.rs` |
 | `TokenError`, `NotAJwt` | reading a session token, and a device token, from text | `src/auth.rs` |
@@ -105,6 +105,7 @@ Each module has its own errors.
 | `library::ExportError` | `library::Document::archive` | `src/library/error.rs` |
 | `ConflictError` | `Conflict::bytes`, which reads only the library's own copy | `src/library/error.rs` |
 | `ContentError` | the library's reads and edits of `.content`, tags and pages on an item, which fetch nothing | `src/library/error.rs` |
+| `library::CopyPagesError` | `Document::copy_pages` and `DocumentPage::copy_pages_after`, which may fetch a page to copy; its `LocalCopy` holds the `CopyError` other library errors hold as `Copy`, with the document | `src/library/error.rs` |
 | `SyncError` | `Library::sync` and `sync_with_progress`, and inside `UntilSentError::Sync`; `Save` when the state store fails | `src/library/error.rs` |
 | `FetchError` | `OpenPage::close` and `prune_store`, which may fetch the account's copy of a file | `src/library/error.rs` |
 | `FileError` | `EntryFile::bytes`, `store`, `is_stored` and `local_size_bytes` | `src/library/error.rs` |
@@ -115,7 +116,7 @@ Each module has its own errors.
 | `ResolveError` | `BlocksPage::resolve` | `src/files/page/scene.rs` |
 | `EditError`, `LayerError`, `TextError` | starting an edit of a `Page`, editing a layer, editing typed text | `src/files/page/error.rs` |
 | `MergeError` | `Page::merge` | `src/files/page/merge.rs` |
-| `ContentMergeError`, `ContentEditError`, `DocumentEditError`, `PageNotFound` | merging and editing a `.content`: `ContentEditError` alone from adding a page at an end, `PageNotFound` alone from the page-tag calls | `src/files/merge.rs`, `src/files/edit.rs` |
+| `ContentMergeError`, `ContentEditError`, `DocumentEditError`, `PageNotFound`, `CopyRefused` | merging and editing a `.content`: `ContentEditError` alone from adding a page at an end, `PageNotFound` alone from the page-tag calls, `CopyRefused` inside the client's and the library's `CopyPagesError` | `src/files/merge.rs`, `src/files/edit.rs` |
 | `AuthorError` | an author table, inside `EditError`, `MergeError` and `ContentMergeError`; exported in `files::page` | `src/crdt/authors.rs` |
 
 ### `client`
@@ -128,7 +129,7 @@ Each module has its own errors.
 | `src/client/create.rs` | new folders and documents, and `DocumentOptions` |
 | `src/client/bodies.rs` | reading pdfs and epubs, with the kind read, and `store_body` |
 | `src/client/files.rs` | writing page files, and a template's `.template` with `put_template` |
-| `src/client/held.rs` | `ClientFiles`, which reads each file as a `ClientFile` held with the client (`&Client` or `Arc<Client>`) and the item's reference, with `push`, `pull` and `OnConflict` |
+| `src/client/held.rs` | `ClientFiles`, which reads each file as a `ClientFile` held with the client (`&Client` or `Arc<Client>`) and the item's reference, with `push`, `pull` and `OnConflict`, and `ClientContent::copy_pages`, which returns the `PageCopies` to push with the `.content` |
 | `src/client/held/tracked.rs` | `HeldFile`, what each kind of file does to be pushed: its staging, merge and what it takes on once written; and the enums of every kind of held file a batch walks, with no trait objects |
 | `src/client/held/push.rs` | `Batch`, and `push_all` and `pull_all` over a tuple, every file of a batch in one root write or read |
 | `src/client/page.rs` | the client's hold on each page it has handed out, so it hands out one copy at a time |
@@ -249,7 +250,7 @@ so `sign_out` leaves nothing of the account.
 | `src/library/entry.rs` | `Document`, `Folder` and `Entry`, which read an item of one tree and edit it |
 | `src/library/entry/place.rs` | `Root`, `Trash` and `Stray`, `Place`, which lists and creates in the root, the trash and a folder, `Location` and `Top`, where an item sits, and `Destination`, which a move takes |
 | `src/library/entry/listing.rs` | `Entries`, every item at one version, and `Changes` |
-| `src/library/entry/page.rs` | `DocumentPage`, a page of a document, by id or, for a PDF or EPUB that lists none, by index |
+| `src/library/entry/page.rs` | `DocumentPage`, a page of a document, by id or, for a PDF or EPUB that lists none, by index, and copying pages into a document |
 | `src/library/entry/highlight.rs` | `PageHighlight`, a highlight of a page, from its `.rm` or its `.highlights` file |
 | `src/library/archive.rs` | `library::Document::archive`, a document as one zip as this device shows it |
 | `src/library/entry/file.rs` | `EntryFile`, a file the account lists for an item, read through the item it came from |
@@ -301,7 +302,7 @@ so `sign_out` leaves nothing of the account.
 | `files::Template` | a template's definition, its `.template`, which `ClientFiles::template` reads and `put_template` writes |
 | `files::Overwritten` | the fields both a file's edits and a newer version changed, which an in-place `merge` returns |
 | `files::PageData`, `files::PageMetadata`, `files::PageHighlights` | a document's `.pagedata` and a page's metadata and highlights, each as read with the timed edits made since, as `.metadata` is |
-| `Batch`, `BatchFile`, `BatchFiles` | files to push or pull in one root write or read; what `add` takes, a `&mut` to any `ClientFile`; and the tuples `push_all` and `pull_all` take |
+| `Batch`, `BatchFile`, `BatchFiles` | files to push or pull in one root write or read; what `add` takes, a `&mut` to any `ClientFile` or to the `PageCopies` of a copy; and the tuples `push_all` and `pull_all` take |
 | `library::Library` | the offline library |
 | `library::Document`, `library::Folder`, `library::Entry` | a document, a folder, and either of them, with the tree it was read from |
 | `library::Handles` | the trait on `&Library` and `&Arc<Library>` that hands out the root, the trash, the stray items, items by id, every item, changes and conflicts |

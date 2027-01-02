@@ -536,6 +536,7 @@ fn template_definition(name: &str) -> crate::files::Template {
 }
 
 mod batches;
+mod copies;
 mod errors;
 mod held;
 mod held_failures;

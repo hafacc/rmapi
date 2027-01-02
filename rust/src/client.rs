@@ -50,7 +50,7 @@ pub use edit::ManyResult;
 pub use held::{
     Batch, BatchFile, BatchFiles, ClientContent, ClientFile, ClientFiles, ClientHighlights,
     ClientMetadata, ClientPage, ClientPageData, ClientPageMetadata, ClientRef, ClientTemplate,
-    HeldFile, OnConflict,
+    HeldFile, OnConflict, PageCopies,
 };
 pub use listing::{ItemRefs, ListedItem, ListedItemWithContent, Listing};
 #[cfg(feature = "library")]

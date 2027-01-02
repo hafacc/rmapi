@@ -981,6 +981,61 @@ pub(crate) fn idx_between(left: Option<&str>, right: Option<&str>) -> Option<Str
     }
 }
 
+/// `count` new page `idx`s in order between two neighbors, where `None` is an end, if they fit
+///
+/// Those before a neighbor on the right share a start and count on in a suffix of one width, so
+/// their length grows with the digits of `count` and not with `count`.
+#[cfg(feature = "client")]
+#[must_use]
+pub(crate) fn idx_run(
+    left: Option<&str>,
+    right: Option<&str>,
+    count: usize,
+) -> Option<Vec<String>> {
+    let first = idx_between(left, right)?;
+    let shared = right.filter(|_| count > 1).and_then(|right| {
+        // a suffix on a start of `right` could sort after it
+        std::iter::successors(Some(first.clone()), |start| {
+            idx_between(Some(start), Some(right))
+        })
+        .find(|start| !right.starts_with(start.as_str()))
+    });
+    let Some(start) = shared else {
+        let following = |previous: &String| idx_between(Some(previous), right);
+        let run: Vec<String> = std::iter::successors(Some(first), following)
+            .take(count)
+            .collect();
+        return (run.len() == count).then_some(run);
+    };
+    let mut width = 1;
+    while SUFFIX_LETTERS
+        .checked_pow(width)
+        .is_some_and(|fits| fits < count)
+    {
+        width = width.saturating_add(1);
+    }
+    let numbered = |number: usize| {
+        let mut idx = start.clone();
+        idx.extend((0..width).rev().map(|place| {
+            let digit = number
+                .checked_div(SUFFIX_LETTERS.saturating_pow(place))
+                .and_then(|higher| higher.checked_rem(SUFFIX_LETTERS))
+                .unwrap_or(0);
+            char::from(
+                LOWEST
+                    .saturating_add(1)
+                    .saturating_add(u8::try_from(digit).unwrap_or(0)),
+            )
+        }));
+        idx
+    };
+    Some((0..count).map(numbered).collect())
+}
+
+/// the letters an [`idx_run`] counts in, `b` to `z`, as nothing fits right before an `a`
+#[cfg(feature = "client")]
+const SUFFIX_LETTERS: usize = 25;
+
 /// the first of `prefix`, `a` `marked` times and `b`, then of `prefix` and `a` `bare` times, that
 /// sorts before `right`, which sorts after `prefix`
 // fewer `a`s than `right` has after the prefix sort after it, and any count past that sorts

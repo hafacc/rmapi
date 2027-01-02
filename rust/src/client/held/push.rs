@@ -12,7 +12,7 @@ use crate::files::{FileName, MetadataFields, Template};
 use crate::platform::Platform;
 use crate::raw::{ItemIndex, RootEntry, RootIndex, StagedBlob};
 use futures_util::{StreamExt as _, TryStreamExt as _};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// the result of a push or pull through the platform `P`
 type PushResult<T, P> = Result<T, PushError<<P as Platform>::Error>>;
@@ -77,7 +77,8 @@ type WrittenItem = (
 /// files of any items to push or pull together, which [`Client::batch`] starts
 ///
 /// [`add`](Self::add) and [`extend`](Self::extend) take a `&mut` to any
-/// [`ClientFile`](super::ClientFile) of the client. [`push`](Self::push) writes the edits of
+/// [`ClientFile`](super::ClientFile) of the client, or to the
+/// [`PageCopies`](crate::PageCopies) a copy made. [`push`](Self::push) writes the edits of
 /// every file in one root write, all or none, so a new page goes up with the `.content` that
 /// lists it, and [`pull`](Self::pull) merges each onto the account's copy from one read of
 /// the root. A batch that holds a file read through another client, or two copies of one
@@ -108,29 +109,53 @@ type WrittenItem = (
 pub struct Batch<'files, P: Platform> {
     client: &'files Client<P>,
     files: Vec<TrackedMut<'files>>,
+    /// the names of the files held of each item
+    names: BTreeMap<ItemId, HashSet<FileName>>,
 }
 
 impl<'files, P: Platform> Batch<'files, P> {
-    /// add `file` to the batch
+    /// add `file` to the batch, or every file of a [`PageCopies`](crate::PageCopies)
     ///
     /// # Errors
     /// [`AddError::OtherClient`] if `file` was read through another client, and
     /// [`AddError::FileTwice`] if the batch already holds a copy of it; the batch is then as
     /// it was.
     pub fn add(&mut self, file: impl BatchFile<'files, P>) -> Result<&mut Self, AddError> {
-        let (client, file) = sealed::BatchFile::into_parts(file);
+        let before = self.files.len();
+        match sealed::BatchFile::add_to(file, self) {
+            Ok(()) => Ok(self),
+            Err(error) => {
+                self.keep_first(before);
+                Err(error)
+            }
+        }
+    }
+
+    /// drop every file past the first `count`
+    fn keep_first(&mut self, count: usize) {
+        for file in self.files.drain(count..) {
+            let file = file.shown();
+            if let Some(names) = self.names.get_mut(&file.item().id()) {
+                names.remove(&file.name());
+            }
+        }
+    }
+
+    /// add the one file `file`, read through `client`
+    pub(super) fn add_file(
+        &mut self,
+        client: &Client<P>,
+        file: TrackedMut<'files>,
+    ) -> Result<(), AddError> {
         let shown = file.shown();
         let (id, name) = (shown.item().id(), shown.name());
         if !std::ptr::eq(client, self.client) {
             Err(AddError::OtherClient)
-        } else if self.files.iter().any(|held| {
-            let held = held.shown();
-            held.item().id() == id && held.name() == name
-        }) {
-            Err(AddError::FileTwice { id, file: name })
-        } else {
+        } else if self.names.entry(id).or_default().insert(name.clone()) {
             self.files.push(file);
-            Ok(self)
+            Ok(())
+        } else {
+            Err(AddError::FileTwice { id, file: name })
         }
     }
 
@@ -146,7 +171,7 @@ impl<'files, P: Platform> Batch<'files, P> {
         let before = self.files.len();
         for file in files {
             if let Err(error) = self.add(file) {
-                self.files.truncate(before);
+                self.keep_first(before);
                 return Err(error);
             }
         }
@@ -171,8 +196,10 @@ impl<'files, P: Platform> Batch<'files, P> {
     /// [`PushError::HashChanged`] with the first such item if the account's copy of a file
     /// changed and `on_conflict` is [`OnConflict::Fail`] or the merges ran out,
     /// [`PushError::PageNotFound`] if a document does not list a page whose file was to be
-    /// written, [`PushError::Merge`] if a merge failed, [`PushError::TwoNames`] if a
-    /// template's `.metadata` and definition each give it a different new name, and
+    /// written, [`PushError::CopyNotPushed`] if a `.content` lists a page copied into it whose
+    /// `.rm` file is not in the batch, [`PushError::Merge`] if a merge failed,
+    /// [`PushError::TwoNames`] if a template's `.metadata` and definition each give it a
+    /// different new name, and
     /// [`Error::GenerationConflict`] if the retries ran out. A failed push writes nothing and
     /// leaves every file and its reference as it was.
     pub async fn push(self, on_conflict: OnConflict) -> PushResult<(), P> {
@@ -202,7 +229,8 @@ impl<P: Platform> std::fmt::Debug for Batch<'_, P> {
 }
 
 /// a tuple of 1 to 12 files of any kinds, which [`Client::push_all`] and
-/// [`Client::pull_all`] take, each a `&mut` to any [`ClientFile`](super::ClientFile)
+/// [`Client::pull_all`] take, each a `&mut` to any [`ClientFile`](super::ClientFile) or to a
+/// [`PageCopies`](crate::PageCopies)
 pub trait BatchFiles<'files, P: Platform>: sealed::BatchFiles<'files, P> {}
 
 /// [`BatchFiles`] for each tuple of the first of these files, the first two, and so on
@@ -245,6 +273,7 @@ impl<P: Platform> Client<P> {
         Batch {
             client: self,
             files: Vec::new(),
+            names: BTreeMap::new(),
         }
     }
 
@@ -500,6 +529,13 @@ impl<P: Platform> Client<P> {
                 return Err(PushError::PageNotFound { id: entry.id, page }.into());
             }
         }
+        let batched: Vec<TrackedRef<'_>> = members
+            .iter()
+            .filter_map(|at| files.get(*at).copied())
+            .collect();
+        if let Some(page) = copy_left_out(&batched, held) {
+            return Err(PushError::CopyNotPushed { id: entry.id, page }.into());
+        }
         let edit = |written: &mut MetadataFields| match metadata {
             Some((fields, dated)) => {
                 fields.clone_into(written);
@@ -624,6 +660,18 @@ impl<P: Platform> Client<P> {
         }
         Ok(())
     }
+}
+
+/// a page copied into the `.content` among `files`, of one item, that it still lists and whose
+/// `.rm` file is neither among them nor in `held`, the files the account lists
+fn copy_left_out(files: &[TrackedRef<'_>], held: &ItemIndex) -> Option<PageId> {
+    let content = files.iter().find(|file| !file.copied().is_empty())?;
+    let listed = content.listed_pages()?;
+    let batched: HashSet<FileName> = files.iter().map(|file| file.name()).collect();
+    content.copied().iter().copied().find(|page| {
+        let name = FileName::Page(*page);
+        listed.contains(page) && !batched.contains(&name) && held.get(&name).is_none()
+    })
 }
 
 /// what the write of one item stages: its new entry, the blobs to send, its `.metadata` as

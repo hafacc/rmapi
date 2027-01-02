@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 /// how many of one document's pages to fetch at once
-const PAGE_CONCURRENCY: usize = 64;
+pub(super) const PAGE_CONCURRENCY: usize = 64;
 /// how many bodies of documents made here to send at once, each of which a platform may
 /// hold whole
 const BODY_CONCURRENCY: usize = 4;
