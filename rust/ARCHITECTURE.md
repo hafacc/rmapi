@@ -109,7 +109,7 @@ Each module has its own errors.
 | `SyncError` | `Library::sync` and `sync_with_progress`, and inside `UntilSentError::Sync`; `Save` when the state store fails | `src/library/error.rs` |
 | `FetchError` | `OpenPage::close` and `prune_store`, which may fetch the account's copy of a file | `src/library/error.rs` |
 | `FileError` | `EntryFile::bytes`, `store` and `is_stored`, and an item's `store_files`, `unstored_files` and `local_size_bytes` | `src/library/error.rs` |
-| `UntilSentError` | `Library::sync_until_sent` and `sync_until_sent_with_progress` | `src/library/error.rs` |
+| `UntilSentError` | `Library::sync_until_sent`, `sync_until_sent_with_progress` and `sync_until` | `src/library/error.rs` |
 | `LoadError` | `Library::load`, inside `LoadFailed`, which gives the client back; `State` when the state store fails | `src/library/journal.rs`, `src/library/loading.rs` |
 | `CopyError` | a local copy a read, an edit or a kept conflict could not read, in the `Copy` case of a library error and `ConflictReason::Unreadable`; an account copy that cannot be read is `ConflictReason::AccountUnreadable` | `src/library/document.rs` |
 | `ReadError` | reading a page | `src/files/page/error.rs` |
@@ -268,7 +268,7 @@ so `sign_out` leaves nothing of the account.
 | `src/library/open/single_edits.rs` | page edits that open, edit and close in one call, for the tests |
 | `src/library/bodies.rs` | pdfs and epubs created offline, and reading a document's body with its kind |
 | `src/library/units.rs` | `Unit`, the files of an item that a sync sends together or not at all |
-| `src/library/until_sent.rs` | `sync_until_sent` |
+| `src/library/until_sent.rs` | `sync_until_sent` and `sync_until` |
 | `src/library/report.rs` | `SyncReport` |
 | `src/library/status.rs` | progress of a running sync, and what the library says of its syncs |
 

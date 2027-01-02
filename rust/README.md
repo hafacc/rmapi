@@ -148,8 +148,9 @@ A sync reads the account, merges it with the queued edits one field at a time, a
 the queue in one write.
 Its report lists the edits that did not go as asked.
 `sync_until_sent` syncs until every edit made before the call is in the account or a time
-runs out, and `sync_with_progress` and `sync_until_sent_with_progress` report how far each
-has come.
+runs out, and doesn't contact the account if they all are there already, so read what other
+devices changed with `sync`. `sync_with_progress` and `sync_until_sent_with_progress` report
+how far each has come.
 [crdt.md](https://github.com/hafacc/rmapi/blob/main/docs/crdt.md) has the merge rules.
 
 ## Client

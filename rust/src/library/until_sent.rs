@@ -9,7 +9,7 @@ use crate::platform::Platform;
 use crate::poison::lock;
 use std::pin::{Pin, pin};
 use std::sync::atomic::Ordering;
-use std::task::Poll;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 /// the wait after the first failed pass, doubled for each failure in a row
@@ -45,8 +45,11 @@ fn failed<T>(error: SyncError<T>) -> Failed<T> {
 impl<P: Platform> Library<P> {
     /// sync until every edit made before this call is in the account, or `timeout` passes
     ///
-    /// The outcome is never [`SyncOutcome::Contended`]: contention that outlasts `timeout`
-    /// ends in [`UntilSentError::TimedOut`].
+    /// If they all are there already, this returns without contacting the account, so call
+    /// [`sync`](Self::sync) to read what other devices changed. If not, the first pass runs
+    /// however short `timeout` is, and no other starts once it has passed. A pass that is
+    /// running then goes on to its end. The outcome is never [`SyncOutcome::Contended`]:
+    /// contention that outlasts `timeout` ends in [`UntilSentError::TimedOut`].
     ///
     /// # Errors
     /// [`UntilSentError`], after which the edits stay queued. An edit of an item the account
@@ -67,6 +70,25 @@ impl<P: Platform> Library<P> {
     pub async fn sync_until_sent_with_progress(
         &self,
         timeout: Duration,
+        on_progress: impl FnMut(SyncProgress),
+    ) -> Result<SyncOutcome, UntilSentError<P::Error>> {
+        self.sync_until(timeout, std::future::pending(), on_progress)
+            .await
+    }
+
+    /// [`sync_until_sent_with_progress`](Self::sync_until_sent_with_progress), starting no
+    /// pass, not even the first, once `stop` ends
+    ///
+    /// A pass that is running when `stop` ends goes on to its end. If edits are left then,
+    /// the call ends in [`UntilSentError::TimedOut`]. With none to send, this returns without
+    /// contacting the account, as [`sync_until_sent`](Self::sync_until_sent) does.
+    ///
+    /// # Errors
+    /// As for [`sync_until_sent`](Self::sync_until_sent).
+    pub async fn sync_until(
+        &self,
+        timeout: Duration,
+        stop: impl Future<Output = ()>,
         mut on_progress: impl FnMut(SyncProgress),
     ) -> Result<SyncOutcome, UntilSentError<P::Error>> {
         let _active = Active::enter(&self.active, &self.state);
@@ -75,9 +97,11 @@ impl<P: Platform> Library<P> {
             .await
             .map_err(|error| UntilSentError::Sync(error.into()))?;
         let target = lock(&self.state).ledger.edits;
-        let mut budget = Budget {
-            timer: pin!(self.client.platform().sleep(timeout)),
-            spent: false,
+        let (timer, stop) = (pin!(self.client.platform().sleep(timeout)), pin!(stop));
+        let mut limits = Limits {
+            timer: Ending::new(timer),
+            stop: Ending::new(stop),
+            begun: false,
         };
         let mut passes: u32 = 0;
         let mut sent: usize = 0;
@@ -89,15 +113,26 @@ impl<P: Platform> Library<P> {
         };
         let mut troubled: u32 = 0;
         let mut outrun: u32 = 0;
+        // what the last pass failed with, if it did
+        let mut last = None;
         loop {
             if self.settled.load(Ordering::Acquire) >= target {
                 return Ok(through(passes, sent, lost_races, found.reported()));
             }
-            match self.pass_toward(target, &mut on_progress).await {
-                Ok(None) => return Ok(through(passes, sent, lost_races, found.reported())),
-                Ok(Some(outcome)) => {
+            if limits.reached().await {
+                return Err(UntilSentError::TimedOut(last));
+            }
+            let Some(ran) = self
+                .pass_toward(target, &mut limits, &mut on_progress)
+                .await
+            else {
+                continue;
+            };
+            match ran {
+                Ok(outcome) => {
                     passes = passes.saturating_add(1);
                     troubled = 0;
+                    last = None;
                     sent = sent.saturating_add(outcome.sent());
                     let (retries, report, contended) = match outcome {
                         SyncOutcome::UpToDate { report } => (0, report, false),
@@ -110,7 +145,7 @@ impl<P: Platform> Library<P> {
                     found.report.absorb(report);
                     if contended {
                         outrun = outrun.saturating_add(1);
-                        self.wait(outrun, &mut budget, None).await?;
+                        self.wait(outrun, &mut limits).await;
                     } else {
                         outrun = 0;
                         let withheld = lock(&self.state)
@@ -124,11 +159,13 @@ impl<P: Platform> Library<P> {
                 Err(error) => match failed(error) {
                     Failed::Outrun(error) => {
                         outrun = outrun.saturating_add(1);
-                        self.wait(outrun, &mut budget, Some(error)).await?;
+                        last = Some(error);
+                        self.wait(outrun, &mut limits).await;
                     }
                     Failed::Troubled(error) => {
                         troubled = troubled.saturating_add(1);
-                        self.wait(troubled, &mut budget, Some(error)).await?;
+                        last = Some(error);
+                        self.wait(troubled, &mut limits).await;
                     }
                     Failed::Stop(error) => return Err(UntilSentError::Sync(error)),
                 },
@@ -136,34 +173,33 @@ impl<P: Platform> Library<P> {
         }
     }
 
-    /// run one pass, unless another caller's pass has settled `target`
+    /// run one pass, unless another caller's pass has settled `target` or `limits` are reached
+    /// by the time this one can start
     async fn pass_toward(
         &self,
         target: u64,
+        limits: &mut Limits<'_, impl Future<Output = ()>, impl Future<Output = ()>>,
         on_progress: &mut impl FnMut(SyncProgress),
-    ) -> SyncResult<Option<SyncOutcome>, P> {
+    ) -> Option<SyncResult<SyncOutcome, P>> {
         let _gate = self.sync_gate.lock().await;
-        if self.settled.load(Ordering::Acquire) >= target {
-            Ok(None)
+        if self.settled.load(Ordering::Acquire) >= target || limits.reached().await {
+            None
         } else {
-            self.gated_pass(on_progress).await.map(Some)
+            limits.begun = true;
+            Some(self.gated_pass(on_progress).await)
         }
     }
 
-    /// wait before the pass after `failures` in a row, or return `last` if the timeout passed
+    /// wait before the pass after `failures` in a row, or until `limits` are reached
     async fn wait(
         &self,
         failures: u32,
-        budget: &mut Budget<'_, impl Future<Output = ()>>,
-        last: Option<Error<P::Error>>,
-    ) -> Result<(), UntilSentError<P::Error>> {
-        if budget.spent().await {
-            Err(UntilSentError::TimedOut(last))
-        } else {
+        limits: &mut Limits<'_, impl Future<Output = ()>, impl Future<Output = ()>>,
+    ) {
+        if !limits.reached().await {
             let platform = self.client.platform();
             let waited = crate::backoff::pick(FIRST_WAIT, LONGEST_WAIT, failures.saturating_sub(1));
-            budget.wait(platform.sleep(waited)).await;
-            Ok(())
+            limits.wait(platform.sleep(waited)).await;
         }
     }
 }
@@ -182,38 +218,61 @@ const fn through(passes: u32, sent: usize, retries: u32, report: SyncReport) -> 
     }
 }
 
-/// a call's time budget, spent once the platform's sleep for its timeout finishes
-struct Budget<'timer, F> {
-    timer: Pin<&'timer mut F>,
-    /// whether the timer has finished, after which it is not polled again
-    spent: bool,
+/// what ends a call before its edits are in the account
+struct Limits<'call, Timer, Stop> {
+    /// the platform's sleep for the call's timeout, which the first pass does not wait for
+    timer: Ending<'call, Timer>,
+    /// what the caller gave to end the call by
+    stop: Ending<'call, Stop>,
+    /// whether the call has run a pass
+    begun: bool,
 }
 
-impl<F: Future<Output = ()>> Budget<'_, F> {
-    /// whether the budget is spent, without waiting
-    async fn spent(&mut self) -> bool {
-        if !self.spent {
-            self.spent = std::future::poll_fn(|context| {
-                Poll::Ready(self.timer.as_mut().poll(context).is_ready())
-            })
-            .await;
-        }
-        self.spent
+impl<Timer: Future<Output = ()>, Stop: Future<Output = ()>> Limits<'_, Timer, Stop> {
+    /// whether no other pass may start
+    fn poll_reached(&mut self, context: &mut Context<'_>) -> bool {
+        // both are polled, so either wakes the call
+        let (timed_out, stopped) = (self.timer.ended(context), self.stop.ended(context));
+        stopped || (timed_out && self.begun)
     }
 
-    /// wait for `wait`, or until the budget is spent if that comes first
+    /// [`poll_reached`](Self::poll_reached), without waiting
+    async fn reached(&mut self) -> bool {
+        std::future::poll_fn(|context| Poll::Ready(self.poll_reached(context))).await
+    }
+
+    /// wait for `wait`, or until no other pass may start if that comes first
     async fn wait(&mut self, wait: impl Future<Output = ()>) {
         let mut wait = pin!(wait);
         std::future::poll_fn(|context| {
-            if wait.as_mut().poll(context).is_ready() {
-                Poll::Ready(())
-            } else if !self.spent && self.timer.as_mut().poll(context).is_ready() {
-                self.spent = true;
+            if self.poll_reached(context) {
                 Poll::Ready(())
             } else {
-                Poll::Pending
+                wait.as_mut().poll(context)
             }
         })
         .await;
+    }
+}
+
+/// a future that is asked whether it has ended, and not polled again once it has
+struct Ending<'call, F> {
+    future: Pin<&'call mut F>,
+    ended: bool,
+}
+
+impl<'call, F: Future<Output = ()>> Ending<'call, F> {
+    const fn new(future: Pin<&'call mut F>) -> Self {
+        Self {
+            future,
+            ended: false,
+        }
+    }
+
+    fn ended(&mut self, context: &mut Context<'_>) -> bool {
+        if !self.ended {
+            self.ended = self.future.as_mut().poll(context).is_ready();
+        }
+        self.ended
     }
 }
