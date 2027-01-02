@@ -19,6 +19,7 @@ use crate::poison::lock;
 use crate::raw::{ItemIndex, RootEntry, RootInfo};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
+use futures_util::stream::FuturesUnordered;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -337,16 +338,20 @@ impl<P: Platform> Library<P> {
         }
 
         let mut skipped = Vec::new();
-        // collected first, since a closure over a borrowed pair held in the future is not `Send`
-        let pending: Vec<_> = reading
-            .into_iter()
-            .map(|entry| self.read_item(entry.item(), entry.size))
-            .collect();
-        let mut reads = futures_util::stream::iter(pending).buffer_unordered(FETCH_CONCURRENCY);
+        let mut waiting = reading.into_iter();
+        let mut reads = FuturesUnordered::new();
         let mut arrived: Vec<(ItemId, Arc<Item>)> = Vec::new();
         let mut shown = lock(&self.state).ledger.derived.len();
 
-        while let Some(read) = reads.next().await {
+        loop {
+            while reads.len() < FETCH_CONCURRENCY
+                && let Some(entry) = waiting.next()
+            {
+                reads.push(self.read_item(entry.item(), entry.size));
+            }
+            let Some(read) = reads.next().await else {
+                break;
+            };
             loaded = loaded.saturating_add(1);
             let read = match read {
                 Ok(read) => read,

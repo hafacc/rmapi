@@ -447,7 +447,7 @@ fn drawn(count: u64) -> Vec<u8> {
 
 /// the committed pages, whose bytes cover every block the tablet writes
 fn committed_pages() -> Vec<Vec<u8>> {
-    let directory = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/rm"));
+    let directory = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/rm"));
     let mut paths: Vec<_> = std::fs::read_dir(directory)
         .unwrap()
         .flatten()

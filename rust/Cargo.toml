@@ -85,6 +85,7 @@ native = [
   "tokio/fs",
   "tokio/io-util",
   "tokio/rt",
+  "tokio/sync",
   "dep:tokio-tungstenite",
   "futures-util/sink",
   "dep:machine-uid",
@@ -175,7 +176,7 @@ dhat = "0.3"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # without `fork` and `timeout`, which run each case in a process of its own
 proptest = { version = "1.11", default-features = false, features = ["std", "bit-set"] }
-tokio = { version = "1.54", features = ["macros", "net", "rt", "test-util", "time"] }
+tokio = { version = "1.54", features = ["macros", "net", "rt", "sync", "test-util", "time"] }
 
 # js/rust and kotlin/ffi, workspaces of their own, keep copies that .github/lints-agree.py
 # checks against these

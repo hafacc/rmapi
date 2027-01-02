@@ -345,7 +345,8 @@ so `sign_out` leaves nothing of the account.
 ### List the items
 
 1. `src/client/listing.rs` `Client::list_items` and `list_items_with_content` call `list`,
-   which takes every item reference and reads the items a batch at a time.
+   which takes every item reference and reads a bounded number of items at once, starting
+   the next as each ends.
 2. `src/client.rs` `Client::root_index` reads the root each call (`Client::refresh`) and
    then its index, as `list_refs` does. `entries_at` holds the last index parsed by its
    hash, so an unchanged account costs the one small read. A push of held files reads the

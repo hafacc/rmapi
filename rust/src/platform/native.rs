@@ -50,6 +50,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::sync::Semaphore;
 
 /// the status that asks a client to slow down
 const TOO_MANY_REQUESTS: u16 = 429;
@@ -130,9 +131,14 @@ pub struct NativeOptions<A: OnAnswer = IgnoreAnswers> {
     pub client: reqwest::Client,
     /// how many times a request is retried after a transient failure (default: 3)
     pub max_transient_retries: u32,
-    /// how many requests of a batch are in flight at once (default: 32)
+    /// how many requests are in flight at once, across every batch the platform sends
+    /// (default: 32)
+    ///
+    /// A call that has started and is no longer polled still counts the requests it has out.
+    /// So awaiting another call while it is paused, as in a branch of a `select!` over a pinned
+    /// sync, can wait forever: poll both together, such as with `join!`, spawn one, or drop it.
     pub concurrency: NonZeroUsize,
-    /// the most requests in one batch and blobs in one store call (default: 1024)
+    /// the most requests in one batch and blobs in one store call (default: 32)
     pub max_batch: NonZeroUsize,
     /// how long a notification socket waits to open, between pings, and for each pong
     /// (default: 30 seconds)
@@ -275,6 +281,7 @@ pub struct NativePlatform<A: OnAnswer = IgnoreAnswers> {
     options: NativeOptions<A>,
     store: NativeStore,
     state: NativeState,
+    in_flight: Semaphore,
 }
 
 impl<A: OnAnswer> fmt::Debug for NativePlatform<A> {
@@ -284,7 +291,7 @@ impl<A: OnAnswer> fmt::Debug for NativePlatform<A> {
             .field("options", &self.options)
             .field("store", &self.store)
             .field("state", &self.state)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -302,10 +309,17 @@ impl<A: OnAnswer> NativePlatform<A> {
     /// create a platform that keeps blobs in `store` and a library's saved state in `state`
     #[must_use]
     pub const fn new(store: NativeStore, state: NativeState, options: NativeOptions<A>) -> Self {
+        let concurrency = options.concurrency.get();
+        let permits = if concurrency < Semaphore::MAX_PERMITS {
+            concurrency
+        } else {
+            Semaphore::MAX_PERMITS
+        };
         Self {
             options,
             store,
             state,
+            in_flight: Semaphore::const_new(permits),
         }
     }
 
@@ -566,7 +580,11 @@ impl<A: OnAnswer> Platform for NativePlatform<A> {
         // collected first, since a closure over a borrowed request held here is not provably Send
         let sends: Vec<_> = requests
             .iter()
-            .map(|request| async move { self.send_one(request).await.map(HashedResponse::of) })
+            .map(|request| async move {
+                // never closed, so acquiring only waits
+                let _permit = self.in_flight.acquire().await;
+                self.send_one(request).await.map(HashedResponse::of)
+            })
             .collect();
         futures_util::stream::iter(sends)
             .buffered(self.options.concurrency.get())

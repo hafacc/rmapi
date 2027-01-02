@@ -29,6 +29,17 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   loads, but an earlier version cannot load state this one saved.
 - The `rmapi` command line names itself `rmapi-cli`, which also changes the id its page
   edits are signed with.
+- A platform that does not set `max_batch`, `NativePlatform` among them, sends at most 32
+  requests in one batch rather than 1024. A batch is answered only when all of it is, so a
+  library sync shows its first items sooner. A library sync reads at most 80 items at once
+  rather than 256, so a call made during a first sync gets its turn in about a third of the
+  time. `NativePlatform` caps the requests in flight at its `concurrency` across all the
+  batches it sends at once, not within each one alone, so a call left unpolled part way can
+  keep another waiting, as `NativeOptions::concurrency` says.
+- `Client::list_items` and `list_items_with_content` start the next item's reads as each item
+  ends, rather than 256 items at a time, so one slow answer no longer holds up the rest.
+  They and a library sync hold only the reads under way rather than one for every item, so
+  listing 5,000 items takes about 6 MB at most rather than 18.
 
 ### Added
 

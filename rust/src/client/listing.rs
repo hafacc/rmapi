@@ -1,13 +1,14 @@
 //! a listing of every item with its files
 
-use super::Client;
+use super::{Client, READ_CONCURRENCY};
 use crate::entities::{DocumentRef, FolderRef, ItemKind, ItemRef, TemplateRef, TypedRef};
 use crate::error::{Error, Result};
 use crate::files::Metadata;
 use crate::files::{DocumentContent, FolderContent, TemplateContent};
 use crate::platform::Platform;
 use crate::raw::{ItemIndex, RootIndex};
-use futures_util::future::join_all;
+use futures_util::StreamExt as _;
+use futures_util::stream::FuturesUnordered;
 use std::sync::Arc;
 
 /// every item of an account, in the order of their ids
@@ -226,19 +227,36 @@ impl<P: Platform> Client<P> {
         let refs = index.items();
         let mut items = Vec::with_capacity(refs.len());
         let mut unreadable = Vec::new();
-        // a platform batch of items at a time, so at most that many reads in flight
-        let list_batch = self.raw.platform().max_batch().get();
-        for batch in refs.chunks(list_batch) {
-            let reads = batch.iter().map(|entry| I::read(self, entry.item()));
-            for (entry, listed) in batch.iter().zip(join_all(reads).await) {
-                match listed {
-                    Ok(listed) => items.push(listed),
-                    Err(error) if error.is_unreadable() => unreadable.push((entry.item(), error)),
-                    Err(error) => return Err(error),
-                }
+        let read = async |place: usize, item: ItemRef| (place, I::read(self, item).await);
+        let mut waiting = refs.iter().enumerate();
+        // refilled as each ends, so one slow read holds up only itself, and put back in order
+        // after
+        let mut reading = FuturesUnordered::new();
+        loop {
+            while reading.len() < READ_CONCURRENCY
+                && let Some((place, entry)) = waiting.next()
+            {
+                reading.push(read(place, entry.item()));
+            }
+            let Some((place, listed)) = reading.next().await else {
+                break;
+            };
+            match listed {
+                Ok(listed) => items.push((place, listed)),
+                Err(error) if error.is_unreadable() => unreadable.push((place, error)),
+                Err(error) => return Err(error),
             }
         }
-        Ok(Listing { items, unreadable })
+        items.sort_unstable_by_key(|(place, _)| *place);
+        unreadable.sort_unstable_by_key(|(place, _)| *place);
+        let unreadable = unreadable
+            .into_iter()
+            .filter_map(|(place, error)| Some((refs.get(place)?.item(), error)))
+            .collect();
+        Ok(Listing {
+            items: items.into_iter().map(|(_, listed)| listed).collect(),
+            unreadable,
+        })
     }
 
     /// one item's files and the item with its `.metadata`
@@ -290,10 +308,10 @@ impl<P: Platform> Client<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::ListedItemWithContent;
+    use super::{ListedItemWithContent, READ_CONCURRENCY};
     use crate::ClientFiles as _;
     use crate::entities::Parent;
-    use crate::fake::{FakeCloud, client, id};
+    use crate::fake::{FakeCloud, TestEnv, client, given_session, id, options};
     use crate::files::Content;
 
     /// the `.content` listed with `item`, of any kind
@@ -382,11 +400,15 @@ mod tests {
     #[tokio::test]
     async fn reads_a_batch_of_items_in_a_few_calls() {
         let cloud = FakeCloud::default();
-        let items = crate::platform::DEFAULT_MAX_BATCH.get() + 200;
+        let items = READ_CONCURRENCY + 200;
         for index in 0..items {
             cloud.insert_item(id(&index.to_string()).text().as_str(), "item", Parent::Root);
         }
-        let api = client(&cloud);
+        let api = crate::fake::from_session(
+            TestEnv::new(cloud.clone()).with_max_batch(1024),
+            given_session(),
+            &options(),
+        );
         let before = cloud.calls().crossings;
         let listing = api.list_items_with_content().await.unwrap();
         assert_eq!(listing.items().len(), items);
@@ -394,6 +416,45 @@ mod tests {
         assert!(
             crossings <= 8,
             "{crossings} calls to the platform for {items} items"
+        );
+    }
+
+    #[tokio::test]
+    async fn one_slow_read_holds_up_no_other_item() {
+        let cloud = FakeCloud::default();
+        let items = READ_CONCURRENCY as u64 * 2;
+        for index in 0..items {
+            let name = index.to_string();
+            cloud.insert_item(id(&name).text().as_str(), &name, Parent::Root);
+        }
+        let api = crate::fake::from_session(
+            TestEnv::new(cloud.clone()).with_max_batch(1),
+            given_session(),
+            &options(),
+        );
+        let refs = api.list_refs().await.unwrap().collect::<Vec<_>>();
+        cloud.stall_reads_of(refs[0].hash());
+        let before = cloud.traffic().blob_reads;
+
+        let listing = api.list_items();
+        let settled = async {
+            for _ in 0..10_000 {
+                tokio::task::yield_now().await;
+            }
+            let read = cloud.traffic().blob_reads - before;
+            cloud.let_go(refs[0].hash());
+            read
+        };
+        let (listing, read) = tokio::join!(listing, settled);
+        assert!(read >= 2 * (items - 1), "{read} reads of {items} items");
+        let listed = listing.unwrap();
+        assert_eq!(
+            listed
+                .items()
+                .iter()
+                .map(|item| item.item().untyped())
+                .collect::<Vec<_>>(),
+            refs
         );
     }
 

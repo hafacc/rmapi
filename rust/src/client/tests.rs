@@ -3648,7 +3648,15 @@ async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
         })
         .collect();
 
-    let api = client(&cloud);
+    // batches large enough that what is read for the 20 items together is never split
+    let wide = || {
+        crate::fake::from_session(
+            TestEnv::new(cloud.clone()).with_max_batch(1024),
+            given_session(),
+            &options(),
+        )
+    };
+    let api = wide();
     let before = cloud.calls().batches.len();
     api.move_many(&folders, Destination::Trash).await.unwrap();
     let batches = cloud.calls().batches[before..].to_vec();
@@ -3658,7 +3666,7 @@ async fn the_items_of_a_bulk_move_or_a_batch_are_read_together() {
     );
     assert!(batches.iter().sum::<usize>() >= 40, "{batches:?}");
 
-    let api = client(&cloud);
+    let api = wide();
     let generation = api.refresh().await.unwrap().generation;
     let renames: Vec<Mutation> = folders
         .iter()
@@ -3713,7 +3721,7 @@ async fn a_lost_race_is_recognized_however_the_refusal_is_written() {
 async fn a_platform_gets_no_more_requests_in_a_call_than_it_says_it_takes() {
     use crate::platform::Platform as _;
     let cloud = FakeCloud::default();
-    assert_eq!(TestEnv::new(cloud.clone()).max_batch().get(), 1024);
+    assert_eq!(TestEnv::new(cloud.clone()).max_batch().get(), 32);
     let api = crate::fake::from_session(
         TestEnv::new(cloud.clone()).with_max_batch(100),
         given_session(),
