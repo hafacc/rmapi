@@ -52,6 +52,15 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   account has, and `loaded` no longer counts the ones held already. So a small change in a big
   account goes from 0 to 100% rather than starting near 99%, and a fetch with nothing to read
   reports no `SyncProgress::Fetching`. Take the size of the account from `Library::entries`.
+- **Breaking:** a `platform::Store` must have `clear`, which deletes every blob and whatever
+  the store made to hold them. `Library::sign_out` and `erase` call it, where they called
+  `retain` with nothing to keep. A store that already deleted everything for an empty `keep`
+  can do in `clear` what it did then. `NativePlatform`'s also deletes what a canceled or
+  cut-off write left, however recent, so a sign-out never leaves the account's directory
+  behind.
+- **Breaking:** `platform::Store::retain` with an empty `keep` is no longer a sign-out, only
+  `Library::prune_store` on an account with nothing in it. A store you wrote keeps itself and
+  any blob still being written then, as it does for any other `keep`.
 - **Breaking:** `Notification::Reconnected` is now `Notification::MaybeMissed`, and
   `Notifications::next` gives it after every socket it opens, the first included, where it
   gave none for the first. An app that read the account before its first `next` can drop that
@@ -116,8 +125,15 @@ All notable changes to `rmapi-rs` are documented here. The format is based on
   restored from a backup does, instead of showing the newer state and failing every write
   until it restarts. When an answer is older than one it has seen, `Client::refresh` writes
   that older root back unchanged, which the account refuses unless it is still there.
+- A PDF or EPUB still downloading through a client when the library loaded into it signs out is
+  dropped, and no longer stored after the sign-out emptied the store. A `FileStore` waits, before
+  it empties itself, for any write still on its way to the disk after its caller was dropped.
 - `Client::put_many_pages` refuses a page given twice with `PutPageError::PageTwice`, before it
   reads anything, instead of writing only the last of the two.
+- `Library::prune_store` no longer gets in the way of another call that is writing a file. With
+  `NativePlatform` it failed when that call finished while it ran, and on an account with
+  nothing in it, it removed the directory the file was about to go in. Another store could
+  delete the blob then, as it was told to keep nothing, just as by a sign-out.
 
 ## [0.1.3] - 2026-11-29
 

@@ -129,6 +129,10 @@ impl Store for SlowStore {
     async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
         self.blobs.retain(keep).await
     }
+
+    async fn clear(&self) -> Result<(), Unreachable> {
+        self.blobs.clear().await
+    }
 }
 
 /// a memory store whose reads or writes fail while a test says so
@@ -220,5 +224,10 @@ impl Store for FaultyStore {
     async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
         self.writes()?;
         self.blobs.retain(keep).await
+    }
+
+    async fn clear(&self) -> Result<(), Unreachable> {
+        self.writes()?;
+        self.blobs.clear().await
     }
 }

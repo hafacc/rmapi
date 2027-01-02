@@ -480,8 +480,20 @@ pub trait Store {
 
     /// delete every blob `keep` does not name
     ///
-    /// No other method removes a blob.
+    /// [`Library::prune_store`][crate::library::Library::prune_store] calls it while other
+    /// calls may be writing, so a blob still being written stays, and so does the store
+    /// itself, even when `keep` is empty, as it is for an empty account.
+    #[cfg_attr(
+        not(feature = "library"),
+        doc = "",
+        doc = "[crate::library::Library::prune_store]: crate#features"
+    )]
     fn retain(&self, keep: &HashSet<FileHash>) -> impl Future<Output = Result<(), Self::Error>>;
+
+    /// delete every blob, as a sign-out does, and whatever the store made to hold them
+    ///
+    /// Unlike [`retain`](Self::retain), it may also delete what a dropped or cut-off write left.
+    fn clear(&self) -> impl Future<Output = Result<(), Self::Error>>;
 }
 
 /// what a [`StateStore`] holds: the last snapshot and the records added after it
@@ -817,6 +829,10 @@ forward_through_pointers!(Store, S, {
     fn retain(&self, keep: &HashSet<FileHash>) -> impl Future<Output = Result<(), Self::Error>> {
         (**self).retain(keep)
     }
+
+    fn clear(&self) -> impl Future<Output = Result<(), Self::Error>> {
+        (**self).clear()
+    }
 });
 
 forward_through_pointers!(StateStore, S, {
@@ -1007,6 +1023,11 @@ impl<E> Store for MemoryStore<E> {
 
     fn retain(&self, keep: &HashSet<FileHash>) -> impl Future<Output = Result<(), E>> {
         crate::poison::lock(&self.blobs).retain(|hash, _| keep.contains(hash));
+        std::future::ready(Ok(()))
+    }
+
+    fn clear(&self) -> impl Future<Output = Result<(), E>> {
+        crate::poison::lock(&self.blobs).clear();
         std::future::ready(Ok(()))
     }
 }

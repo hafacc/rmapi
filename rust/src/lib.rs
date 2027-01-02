@@ -328,7 +328,7 @@ pub use raw::DownloadProgress;
 pub use raw::options::ClientOptions;
 
 /// the proptest config, with `default` cases unless `PROPTEST_CASES` is set
-#[cfg(all(test, feature = "page"))]
+#[cfg(all(test, any(feature = "page", feature = "native")))]
 fn proptest_config(default: u32) -> proptest::test_runner::Config {
     if std::env::var_os("PROPTEST_CASES").is_some() {
         proptest::test_runner::Config::default()

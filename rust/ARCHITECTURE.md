@@ -232,8 +232,8 @@ platform's store, named by hash, stays.
 A device token names its account too (`AccountId`, the `auth0-userid` claim, which
 `DeviceToken::parse` requires). `NativePlatform::in_directory` keeps blobs and state in a
 directory named for it (`AccountId::storage_name`, the hex SHA-256 of the id), so two accounts
-signed in on one directory never see each other's copy. A `FileStore` that keeps nothing and
-a cleared `StateDir` remove their directories, and the account's directory once it is empty,
+signed in on one directory never see each other's copy. A cleared `FileStore`
+and `StateDir` remove their directories, and the account's directory once it is empty,
 so `sign_out` leaves nothing of the account.
 
 | file | job |

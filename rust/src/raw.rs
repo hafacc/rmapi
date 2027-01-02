@@ -629,6 +629,31 @@ impl<P: Platform> RawClient<P> {
         std::future::pending()
     }
 
+    /// run `storing` to its end, or drop it once the library signs out, so what it stores does
+    /// not land in the store the sign-out empties
+    #[cfg(feature = "library")]
+    async fn unless_signed_out<T>(
+        &self,
+        storing: impl Future<Output = Result<T, P>>,
+    ) -> Result<T, P> {
+        use futures_util::future::{Either, select};
+        let signed_out = self.signing_out.listen();
+        self.refuse_signed_out()?;
+        match select(signed_out, std::pin::pin!(storing)).await {
+            Either::Left(_) => Err(crate::raw::signed_out()),
+            Either::Right((stored, _)) => stored,
+        }
+    }
+
+    /// run `storing` to its end, since a client with no library never signs out
+    #[cfg(not(feature = "library"))]
+    async fn unless_signed_out<T>(
+        &self,
+        storing: impl Future<Output = Result<T, P>>,
+    ) -> Result<T, P> {
+        storing.await
+    }
+
     /// fail as unauthorized once the library signed out
     pub(crate) fn refuse_signed_out(&self) -> Result<(), P> {
         if lock(&self.session).signed_out {
@@ -1060,7 +1085,8 @@ impl<P: Platform> RawClient<P> {
     /// [`download`](Self::download), giving `on_progress` each [`DownloadProgress`] as the
     /// file arrives, the last at its whole size once it is stored
     ///
-    /// Dropping the future stops the download where it is, and stores nothing.
+    /// Dropping the future, or signing out the library loaded into the client, stops the
+    /// download where it is and stores nothing.
     ///
     /// # Errors
     /// As for [`download`](Self::download).
@@ -1078,28 +1104,26 @@ impl<P: Platform> RawClient<P> {
                 size: file.size,
             });
         };
-        let downloaded = received
-            .hear(
-                self.renewing(
-                    self.blob_read(file_name, hash),
-                    None,
-                    |request| {
-                        let received = &received;
-                        async move {
-                            self.platform
-                                .download(&request, received)
-                                .await
-                                .map_err(Error::Transport)
-                        }
-                    },
-                    |downloaded| {
-                        matches!(downloaded, Downloaded::Refused(response) if refuses_session(response.status))
-                    },
-                ),
-                &mut report,
-            )
-            .await?;
-        match downloaded {
+        let downloading = received.hear(
+            self.renewing(
+                self.blob_read(file_name, hash),
+                None,
+                |request| {
+                    let received = &received;
+                    async move {
+                        self.platform
+                            .download(&request, received)
+                            .await
+                            .map_err(Error::Transport)
+                    }
+                },
+                |downloaded| {
+                    matches!(downloaded, Downloaded::Refused(response) if refuses_session(response.status))
+                },
+            ),
+            &mut report,
+        );
+        match self.unless_signed_out(downloading).await? {
             Downloaded::Stored { size, sha256 } if sha256 == hash => {
                 self.remember(hash, Cached::Exists);
                 // a count of 0 is never heard, so an empty file still reports once

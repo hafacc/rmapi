@@ -105,6 +105,6 @@ impl<P: Platform> Library<P> {
     /// The platform's error if the store or the state store could not be emptied.
     pub async fn erase(platform: &P) -> Result<(), P::Error> {
         platform.state().clear().await?;
-        platform.store().retain(&HashSet::new()).await
+        platform.store().clear().await
     }
 }

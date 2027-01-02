@@ -93,7 +93,7 @@ async fn an_entry_stores_each_of_its_files_by_handle() {
 
 /// a notebook `notes` of 40 drawn pages and a pdf, in a library that has
 /// synced without its pages
-async fn an_unstored_notebook() -> (FakeCloud, Library<TestEnv<CountedHas>>, ItemId) {
+async fn an_unstored_notebook() -> (FakeCloud, Library<TestEnv<CountedStore>>, ItemId) {
     let cloud = FakeCloud::default();
     let labels: Vec<String> = (0..40).map(|at| format!("p{at}")).collect();
     let pages: Vec<(&str, Option<Vec<u8>>)> = labels
@@ -109,7 +109,7 @@ async fn an_unstored_notebook() -> (FakeCloud, Library<TestEnv<CountedHas>>, Ite
     );
     let library = super::reopen(
         &cloud,
-        CountedHas::default(),
+        CountedStore::default(),
         &SavedState::default(),
         &LibraryOptions { fetch_pages: false },
         super::this_install(),
@@ -118,14 +118,15 @@ async fn an_unstored_notebook() -> (FakeCloud, Library<TestEnv<CountedHas>>, Ite
     (cloud, library, doc)
 }
 
-/// a memory store that counts its `has` calls
+/// a memory store that counts its `has` and `clear` calls
 #[derive(Default)]
-struct CountedHas {
+struct CountedStore {
     blobs: MemoryStore<Unreachable>,
     asked: AtomicUsize,
+    cleared: AtomicUsize,
 }
 
-impl Store for CountedHas {
+impl Store for CountedStore {
     type Error = Unreachable;
 
     async fn has(&self, hashes: &[FileHash]) -> Result<Vec<bool>, Unreachable> {
@@ -144,6 +145,29 @@ impl Store for CountedHas {
     async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Unreachable> {
         self.blobs.retain(keep).await
     }
+
+    async fn clear(&self) -> Result<(), Unreachable> {
+        self.cleared.fetch_add(1, Ordering::SeqCst);
+        self.blobs.clear().await
+    }
+}
+
+#[tokio::test]
+async fn only_a_sign_out_clears_the_store_of_an_empty_account() {
+    let cloud = FakeCloud::default();
+    let library = super::reopen(
+        &cloud,
+        CountedStore::default(),
+        &SavedState::default(),
+        &LibraryOptions::default(),
+        super::this_install(),
+    );
+    let store = std::sync::Arc::clone(library.client().platform().store());
+    synced(&library).await;
+    library.prune_store().await.unwrap();
+    assert_eq!(store.cleared.load(Ordering::SeqCst), 0);
+    library.sign_out().await.unwrap();
+    assert_eq!(store.cleared.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]

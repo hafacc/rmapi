@@ -486,11 +486,7 @@ impl<A: OnAnswer> NativePlatform<A> {
             }
             NativeStore::Files(files) => {
                 // removed again if this is dropped or fails before the file is in place
-                let temporary = files.temporary();
-                if let Some(parent) = temporary.path().parent() {
-                    tokio::fs::create_dir_all(parent).await?;
-                }
-                let mut file = tokio::fs::File::create(temporary.path()).await?;
+                let (temporary, mut file) = files.temporary().await?;
                 while let Some(chunk) = chunks.try_next().await.map_err(NativeError::http)? {
                     hasher.update(&chunk);
                     file.write_all(&chunk).await?;

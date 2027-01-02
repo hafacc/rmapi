@@ -153,6 +153,10 @@ impl Store for Disk {
     async fn retain(&self, keep: &HashSet<FileHash>) -> Result<(), Self::Error> {
         self.0.retain(keep).await
     }
+
+    async fn clear(&self) -> Result<(), Self::Error> {
+        self.0.clear().await
+    }
 }
 
 /// one install, with its process and what it saved
